@@ -258,7 +258,7 @@ function challengeStats(ch){
   if(periodEnd<periodStart)continue;
   const schedule=challengeScheduleForDate(ch,periodStart);
   if(schedule.type==="weekly"){
-   const expectedStart=ch.startDate>week?ch.startDate:week,expectedEnd=[end,weekEnd,to].sort()[0];
+   const expectedStart=ch.startDate>week?ch.startDate:week,expectedEnd=end<weekEnd?end:weekEnd;
    let available=0;
    for(let date=expectedStart;date<=expectedEnd;date=shift(date,1))if(!challengeIsPaused(ch,date))available++;
    if(available){const partial=expectedStart!==week||expectedEnd!==weekEnd||challengePauseDays(ch,expectedStart,shift(expectedEnd,1))>0;total+=partial?Math.max(1,Math.ceil(schedule.timesPerWeek*available/7)):schedule.timesPerWeek}
@@ -520,7 +520,7 @@ function habitRangeStats(habit,start,end){
   if(periodEnd<periodStart)continue;
   const schedule=scheduleForEntity(habit,periodStart);
   if(schedule.type==="weekly"){
-   const expectedStart=habit.startDate>week?habit.startDate:week,expectedEnd=[archivedEnd,weekEnd,to].sort()[0];
+   const expectedStart=habit.startDate>week?habit.startDate:week,expectedEnd=archivedEnd<weekEnd?archivedEnd:weekEnd;
    if(expectedEnd<expectedStart)continue;
    const available=Math.round((fromKey(expectedEnd)-fromKey(expectedStart))/86400000)+1,partial=expectedStart!==week||expectedEnd!==weekEnd;
    total+=partial?Math.max(1,Math.ceil(schedule.timesPerWeek*available/7)):schedule.timesPerWeek;
