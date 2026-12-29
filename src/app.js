@@ -327,11 +327,20 @@ function openChallengeEditor(id){
  const habitOptions=availableHabits.map(habit=>'<option value="'+esc(habit.id)+'" '+(ch?.linkedHabitId===habit.id?"selected":"")+'>'+esc(habit.icon+" "+habit.name)+'</option>').join("");
  const linkDisabled=!!ch;
  const linkedHabit=ch?.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const presets=[
+  {id:"workouts",name:"Тренировки",icon:"💪",description:"Три тренировки в неделю.",type:"weekly",times:3},
+  {id:"reading",name:"Ежедневное чтение",icon:"📖",description:"Читать каждый день.",type:"daily"},
+  {id:"focus",name:"Без развлекательного контента",icon:"📵",description:"Не смотреть развлекательный контент каждый день.",type:"daily"},
+  {id:"sleep",name:"Режим сна",icon:"🌙",description:"Соблюдать выбранное время сна каждый день.",type:"daily"},
+  {id:"nutrition",name:"Питание",icon:"🥗",description:"Следовать своему плану питания каждый день.",type:"daily"},
+  {id:"prayer",name:"Регулярные молитвы",icon:"🤲",description:"Соблюдать свой план молитв каждый день.",type:"daily"}
+ ];
+ const presetMarkup=!ch?'<details class="suggestions challenge-examples"><summary><span class="suggestions-mark">✦</span>Примеры целей</summary><div class="suggestion-list">'+presets.map(item=>'<button type="button" class="suggestion" data-challenge-preset="'+item.id+'"><span class="suggestion-icon">'+item.icon+'</span><span class="suggestion-name">'+item.name+'</span></button>').join("")+'</div></details>':"";
  const html='<h2>'+(ch?"Настроить челлендж":"Новый челлендж")+'</h2>'+
  '<div class="field"><label for="challenge-name">Название</label><input id="challenge-name" maxlength="80" value="'+esc(ch?.name||"")+'" placeholder="Например, 30 дней чтения"></div>'+
  '<div class="field"><label for="challenge-icon">Значок</label><input id="challenge-icon" maxlength="6" value="'+esc(ch?.icon||"◷")+'" placeholder="◷"></div>'+
  '<div class="field"><label for="challenge-description">Правила / описание</label><textarea id="challenge-description" rows="3" maxlength="1200" placeholder="Что именно считаем выполнением?">'+esc(ch?.description||"")+'</textarea></div>'+
- '<div class="field"><label for="challenge-duration">Продолжительность, дней</label><input id="challenge-duration" type="number" min="1" max="3650" step="1" value="'+(ch?.durationDays||30)+'"></div>'+
+ ''+presetMarkup+'<div class="field"><label for="challenge-duration">Продолжительность, дней</label><input id="challenge-duration" type="number" min="1" max="3650" step="1" value="'+(ch?.durationDays||30)+'"></div>'+
  '<div class="field"><label for="challenge-start">Дата начала</label><input id="challenge-start" type="date" value="'+esc(ch?.startDate||today())+'" '+(ch?"disabled":"")+'></div>'+
  '<div class="field"><label for="challenge-color">Цвет</label><select id="challenge-color">'+[["teal","Бирюзовый"],["blue","Синий"],["amber","Янтарный"],["violet","Фиолетовый"],["coral","Коралловый"]].map(([value,label])=>'<option value="'+value+'" '+((ch?.color||"teal")===value?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
  '<div class="field"><label for="challenge-link">Связать с постоянной привычкой</label><select id="challenge-link" '+(linkDisabled?"disabled":"")+'><option value="">Самостоятельный челлендж</option>'+habitOptions+'</select></div>'+
@@ -341,6 +350,17 @@ function openChallengeEditor(id){
  const el=modal(html),type=el.querySelector("#challenge-schedule-type"),scheduleFields=el.querySelector("#challenge-schedule-fields"),weekdaysField=el.querySelector("#challenge-weekdays-field"),timesField=el.querySelector("#challenge-times-field"),link=el.querySelector("#challenge-link"),error=el.querySelector("#challenge-editor-error"),saveButton=el.querySelector("#challenge-editor-save");
  const syncSchedule=()=>{if(!type)return;weekdaysField.hidden=type.value!=="weekdays";timesField.hidden=type.value!=="weekly"};
  type?.addEventListener("change",syncSchedule);link.onchange=()=>{scheduleFields.hidden=!!link.value;};
+ el.querySelectorAll("[data-challenge-preset]").forEach(button=>button.onclick=()=>{
+  const preset=presets.find(item=>item.id===button.dataset.challengePreset);if(!preset)return;
+  el.querySelector("#challenge-name").value=preset.name;
+  el.querySelector("#challenge-icon").value=preset.icon;
+  el.querySelector("#challenge-description").value=preset.description;
+  link.value="";scheduleFields.hidden=false;
+  if(type)type.value=preset.type;
+  el.querySelectorAll("[data-challenge-weekday]").forEach(input=>input.checked=false);
+  const times=el.querySelector("#challenge-times");if(times)times.value=String(preset.times||3);
+  syncSchedule();button.closest("details").open=false;
+ });
  el.querySelector("[data-challenge-editor-close]").onclick=()=>el.remove();
  saveButton.onclick=async()=>{
   const name=el.querySelector("#challenge-name").value.trim(),startDate=ch?ch.startDate:el.querySelector("#challenge-start").value,durationDays=Number(el.querySelector("#challenge-duration").value),linkedHabitId=ch?ch.linkedHabitId:(link.value||null);
