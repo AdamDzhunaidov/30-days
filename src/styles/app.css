@@ -196,3 +196,18 @@ body{transition:background-color .18s ease,color .18s ease}
 .cal-cell.selected{color:var(--text)}
 .challenge-tile.is-current{outline-color:var(--text)}
 @media(max-width:360px){.habit-state-label{font-size:10px}.habit-main{gap:7px}.habit-status-mark{width:24px;height:24px}}
+
+/* v0.37 — per-habit progress inside analytics */
+.analytics-habit-row{display:flex;align-items:center;gap:11px;width:100%;padding:12px 0;border:0;border-top:1px solid var(--line);background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.analytics-habit-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.analytics-habit-icon{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;background:var(--panel2);font-size:19px}
+.analytics-habit-copy{display:grid;gap:4px;flex:1;min-width:0}
+.analytics-habit-copy>strong{font-size:13px;overflow-wrap:anywhere}
+.analytics-habit-copy>small{font-size:10px;color:var(--muted)}
+.analytics-habit-periods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:3px}
+.analytics-habit-periods>span{display:flex;align-items:baseline;gap:5px;min-width:0;padding:6px 7px;border-radius:8px;background:var(--panel2)}
+.analytics-habit-periods small{font-size:9px;color:var(--muted)}
+.analytics-habit-periods b{font-size:11px;white-space:nowrap}
+.analytics-habit-periods em{margin-left:auto;color:var(--accent-strong);font-size:10px;font-style:normal;font-weight:700;white-space:nowrap}
+.analytics-habit-arrow{flex:none;color:var(--muted);font-size:21px}
+@media(max-width:360px){.analytics-habit-row{gap:8px}.analytics-habit-icon{width:33px;height:33px}.analytics-habit-periods{gap:5px}.analytics-habit-periods>span{gap:3px;padding:6px 5px}}
