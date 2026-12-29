@@ -8,12 +8,12 @@ function monthKey(k){return k.slice(0,7)}
 const key="30days-data-v1",DB_NAME="30days-local";let db=loadLegacy(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today());
 const app=document.querySelector("#app");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function emptyDB(){return{schemaVersion:2,days:{},habits:HABIT_SEED.map((name,i)=>({id:String(i),name})),threshold:70}}
+function emptyDB(){return{schemaVersion:3,days:{},habits:HABIT_SEED.map((name,i)=>({id:String(i),name})),template:null,threshold:70}}
 function loadLegacy(){try{const v=JSON.parse(localStorage.getItem(key));return v&&typeof v==="object"?v:emptyDB()}catch{return emptyDB()}}
 function openDB(){return new Promise((resolve,reject)=>{if(!("indexedDB"in window)){reject(new Error("IndexedDB недоступен"));return}const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains("state"))r.result.createObjectStore("state")};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 function writeDB(v){return new Promise((resolve,reject)=>{if(!idb){try{localStorage.setItem(key,JSON.stringify(v));resolve()}catch(e){reject(e)}return}const tx=idb.transaction("state","readwrite");tx.objectStore("state").put(v,"main");tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
 async function initStorage(){try{idb=await openDB();const v=await new Promise((resolve,reject)=>{const r=idb.transaction("state","readonly").objectStore("state").get("main");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});if(v&&typeof v==="object")db=v;else{db=loadLegacy();db.schemaVersion=2;await writeDB(db)}storageMode="indexeddb"}catch(e){console.warn("Используется localStorage",e);db=loadLegacy();storageMode="local"}}
-function save(){db.schemaVersion=2;writeDB(db).catch(e=>{console.error(e);alert("Ошибка сохранения. Не закрывай страницу.")})}
+function save(){db.schemaVersion=3;writeDB(db).catch(e=>{console.error(e);alert("Ошибка сохранения. Не закрывай страницу.")})}
 function createDay(k){return{date:k,sections:SECTION_SEED.map(s=>({...s,tasks:s.tasks.map((name,i)=>({id:s.id+"-"+i+"-"+k,name,weight:1,done:false,status:"pending"}))})),habitChecks:{},metrics:{},reflection:{},createdAt:new Date().toISOString()}}
 function getDay(k=selectedDate,create=false){if(!db.days[k]&&create){db.days[k]=createDay(k);save()}return db.days[k]||null}
 function progress(d){if(!d)return null;const all=(d.sections||[]).flatMap(s=>s.tasks||[]).filter(t=>t.status!=="na");const total=all.reduce((a,t)=>a+(Number(t.weight)||1),0),done=all.filter(t=>t.done).reduce((a,t)=>a+(Number(t.weight)||1),0);return total?Math.round(done/total*100):null}
