@@ -407,25 +407,25 @@ async function renderChallengeDetail(ch){
  app.querySelector("[data-challenge-pause]")?.addEventListener("click",async()=>{
   if(!confirm("Поставить челлендж на паузу? Срок остановится, а дата завершения сдвинется."))return;
   await persistChallengeMutation(ch,()=>{ch.pausePeriods=Array.isArray(ch.pausePeriods)?ch.pausePeriods:[];ch.pausePeriods.push({startDate:today(),endDate:null});ch.status="paused";ch.updatedAt=new Date().toISOString()}, "Не удалось поставить челлендж на паузу.");
-  renderChallengeDetail(ch);
+  const latest=db.challenges.find(item=>item.id===ch.id);if(latest)renderChallengeDetail(latest);else renderChallenge();
  });
  app.querySelector("[data-challenge-resume]")?.addEventListener("click",async()=>{
   await persistChallengeMutation(ch,()=>{const period=[...(ch.pausePeriods||[])].reverse().find(item=>!item.endDate);if(period)period.endDate=today();ch.status=ch.startDate>today()?"scheduled":"active";ch.updatedAt=new Date().toISOString()}, "Не удалось продолжить челлендж.");
-  renderChallengeDetail(ch);
+  const latest=db.challenges.find(item=>item.id===ch.id);if(latest)renderChallengeDetail(latest);else renderChallenge();
  });
  app.querySelector("[data-challenge-finish]")?.addEventListener("click",async()=>{
   if(!confirm("Завершить челлендж сейчас? История сохранится."))return;
   await persistChallengeMutation(ch,()=>{ch.status="completed";ch.completedAt=new Date().toISOString();ch.updatedAt=new Date().toISOString()}, "Не удалось завершить челлендж.");
-  renderChallengeDetail(ch);
+  const latest=db.challenges.find(item=>item.id===ch.id);if(latest)renderChallengeDetail(latest);else renderChallenge();
  });
  app.querySelector("[data-challenge-archive]")?.addEventListener("click",async()=>{
   if(!confirm("Переместить челлендж в архив? Результаты останутся доступны."))return;
   await persistChallengeMutation(ch,()=>{ch.status="archived";ch.archivedAt=new Date().toISOString();ch.updatedAt=new Date().toISOString()}, "Не удалось архивировать челлендж.");
-  renderChallengeDetail(ch);
+  const latest=db.challenges.find(item=>item.id===ch.id);if(latest)renderChallengeDetail(latest);else renderChallenge();
  });
  app.querySelector("[data-challenge-unarchive]")?.addEventListener("click",async()=>{
   await persistChallengeMutation(ch,()=>{ch.status=ch.startDate>today()?"scheduled":"active";ch.archivedAt=null;ch.updatedAt=new Date().toISOString()}, "Не удалось восстановить челлендж.");
-  renderChallengeDetail(ch);
+  const latest=db.challenges.find(item=>item.id===ch.id);if(latest)renderChallengeDetail(latest);else renderChallenge();
  });
  app.querySelector("[data-challenge-duplicate]")?.addEventListener("click",async()=>{
   const copy={...JSON.parse(JSON.stringify(ch)),id:crypto.randomUUID(),name:ch.name+" — копия",title:ch.name+" — копия",startDate:today(),status:"active",records:{},pausePeriods:[],linkedHabitId:null,scheduleHistory:[{fromDate:today(),schedule:normaliseSchedule(schedule)}],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),archivedAt:null,completedAt:null};
