@@ -95,3 +95,34 @@
 .weekday-option{display:flex;align-items:center;justify-content:center;min-width:38px;min-height:38px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-size:12px}
 .weekday-option input{width:15px;height:15px;margin:0 4px 0 0;accent-color:var(--accent)}
 @media(max-width:360px){.habit-stats-grid{gap:7px}.habit-stat{padding:10px}.habit-stat strong{font-size:21px}}
+
+
+/* Multi-challenge manager and calendars — v0.34 */
+.challenge-card{margin:12px 0;padding:13px;border:1px solid var(--line);border-radius:15px;background:var(--panel2)}
+.challenge-card-main{display:flex;align-items:center;gap:11px;width:100%;padding:2px 0;border:0;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.challenge-card-main:focus-visible,.challenge-card-actions button:focus-visible,.challenge-detail-toolbar button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.challenge-card-icon{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:12px;background:#ffffff0b;font-size:22px}
+.challenge-card-copy{display:grid;gap:4px;flex:1;min-width:0}
+.challenge-card-copy strong{font-size:14px;overflow-wrap:anywhere}
+.challenge-card-copy small,.challenge-card-progress small{font-size:11px;color:var(--muted);line-height:1.35}
+.challenge-card-progress{display:grid;gap:3px;justify-items:end;flex:none;text-align:right}
+.challenge-card-progress strong{font-size:18px;color:var(--challenge-accent,var(--accent))}
+.challenge-card-track{height:5px;margin-top:12px;border-radius:9px;background:var(--line);overflow:hidden}
+.challenge-card-track i{display:block;height:100%;border-radius:9px;background:var(--challenge-accent,var(--accent))}
+.challenge-card-actions{display:flex;justify-content:flex-end;margin-top:7px}
+.challenge-card-actions .mini{min-height:30px}
+.challenge-detail-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0}
+.challenge-state{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px 9px;color:var(--challenge-accent,var(--accent));font-size:11px;font-weight:700}
+.challenge-linked{padding:10px 12px;border:1px solid var(--line);border-radius:11px;color:var(--muted);font-size:12px;line-height:1.45}
+.challenge-calendar-month{margin:17px 0 22px}
+.challenge-calendar-month h3{margin:0 0 12px;text-transform:capitalize;font-size:14px;color:var(--muted)}
+.challenge-calendar-blank{aspect-ratio:1}
+.challenge-tile.is-skipped{border-color:#718184;background:#303b3e;color:#d0dadd}
+.challenge-tile.is-paused{border-color:#778184;background:#2c3537;color:#9da9ab;border-style:dashed}
+.challenge-tile.is-rest{border-color:transparent;background:transparent;color:#65716f;opacity:.48}
+.challenge-calendar-collapse{position:sticky;top:max(env(safe-area-inset-top),8px);z-index:3;background:var(--panel2);box-shadow:0 3px 12px #0004}
+.challenge-archive>summary{padding:8px 0;color:var(--muted);font-size:13px;cursor:pointer}
+.challenge-actions{padding-bottom:18px}
+.challenge-actions button:first-child{margin-top:0}
+.challenge-schedule-note{margin-top:7px}
+@media(max-width:380px){.challenge-card{padding:11px}.challenge-card-icon{width:37px;height:37px}.challenge-card-progress strong{font-size:16px}}
