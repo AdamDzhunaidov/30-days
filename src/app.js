@@ -6,7 +6,7 @@ function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0
 function fromKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d,12)}
 function shift(k,n){const d=fromKey(k);d.setDate(d.getDate()+n);return dateKey(d)}
 function monthKey(k){return k.slice(0,7)}
-const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=7;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today());
+const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=7;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today()),selectedChallengeId=null,challengeCalendarExpanded=false;
 const app=document.querySelector("#app");let detailsOpen={metrics:false,reflection:false};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},threshold:70}}
@@ -184,52 +184,252 @@ function taskStats(tasks){
 }
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
-function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button data-screen="challenge"><span>◷</span>Челлендж</button><button data-screen="analytics"><span>▥</span>Аналитика</button><button data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.33</small></div></header>'}
-function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge")return renderChallenge();renderDay()}
-function ensureChallenge(){if(!Array.isArray(db.challenges))db.challenges=[];return db.challenges.find(item=>item.status!=="archived")||db.challenges[0]||null}
+function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
+function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.34</small></div></header>'}
+function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
+function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
-function challengeDayNumber(ch){const a=ch.startDate.split('-').map(Number),b=today().split('-').map(Number),start=Date.UTC(a[0],a[1]-1,a[2]),now=Date.UTC(b[0],b[1]-1,b[2]);return Math.floor((now-start)/86400000)+1}
 function challengeDescription(ch){return String(ch?.description||"").trim()}
-function challengeStatusLabel(status){return status==="done"||status==="passed"?"Выполнено":status==="missed"||status==="violation"?"Нарушение":status==="skipped"?"Пропущено":"Не отмечено"}
-function challengeDayTile(ch,index){
- const day=index+1,date=shift(ch.startDate,index),record=challengeRecords(ch)[date],status=record?.status||"pending",future=date>today(),current=date===today(),passed=status==="done"||status==="passed",missed=status==="missed"||status==="violation";
- return '<button class="challenge-tile '+(passed?"is-passed":missed?"is-violation":status==="skipped"?"is-skipped":"is-pending")+(current?" is-current":"")+(future?" is-future":"")+'" data-challenge-day="'+date+'" '+(future?"disabled":"")+' aria-label="День '+day+': '+challengeStatusLabel(status)+', '+fmt(date,{day:"numeric",month:"long"})+'"><span class="challenge-tile-number">'+day+'</span><span class="challenge-tile-mark">'+(passed?"✓":missed?"×":status==="skipped"?"–":future?"·":"")+'</span></button>';
+function challengeStatusLabel(status){return status==="done"||status==="passed"?"Выполнено":status==="missed"||status==="violation"?"Не выполнено":status==="skipped"?"Пропущено":"Не отмечено"}
+function challengeStateLabel(ch){
+ if(ch.status==="archived")return"Архив";
+ if(ch.status==="completed")return"Завершён";
+ if(ch.status==="paused")return"На паузе";
+ if(ch.status==="scheduled"||ch.startDate>today())return"Запланирован";
+ return"Активен";
 }
-function openChallengeDay(ch,date,day){
- const records=challengeRecords(ch),record=records[date]||{},status=record.status||"pending",archived=ch.status==="archived",note=record.note??record.description??"",duration=Number(ch.durationDays)||30;
- const el=modal('<div class="challenge-modal-kicker">ДЕНЬ '+day+' ИЗ '+duration+'</div><h2>'+fmt(date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="challenge-rule"><strong>Описание челленджа</strong><p>'+esc(challengeDescription(ch)||"Правила для этого челленджа пока не заданы.")+'</p></div><div class="field"><label>Результат дня</label>'+(archived?'<div class="challenge-readonly-status">'+challengeStatusLabel(status)+'</div>':'<select id="challenge-day-status"><option value="pending" '+(status==="pending"?"selected":"")+'>Ещё не отмечен</option><option value="done" '+(status==="done"||status==="passed"?"selected":"")+'>Выполнено</option><option value="missed" '+(status==="missed"||status==="violation"?"selected":"")+'>Нарушение</option><option value="skipped" '+(status==="skipped"?"selected":"")+'>Пропущено</option></select>')+'</div><div class="field"><label>Описание / комментарий к дню</label><textarea id="challenge-day-note" rows="4" maxlength="1200" '+(archived?"readonly":"")+' placeholder="Что произошло, как прошёл день, важные мысли...">'+esc(note)+'</textarea></div>'+(archived?'<button class="secondary full" data-close-challenge-day>Закрыть</button>':'<button class="primary" id="challenge-day-save">Сохранить изменения</button><button class="secondary" id="challenge-day-clear">Снять отметку</button><button class="secondary" data-close-challenge-day>Закрыть без изменений</button>'));
- el.querySelector("[data-close-challenge-day]").onclick=()=>el.remove();
- if(!archived){
-  el.querySelector("#challenge-day-save").onclick=()=>{const nextStatus=el.querySelector("#challenge-day-status").value,description=el.querySelector("#challenge-day-note").value.trim();if(nextStatus==="pending"&&!description)delete records[date];else records[date]={...record,status:nextStatus,note:description,updatedAt:new Date().toISOString()};save();el.remove();renderChallenge()};
-  el.querySelector("#challenge-day-clear").onclick=()=>{delete records[date];save();el.remove();renderChallenge()};
+function challengeIsPaused(ch,date){
+ return(ch.pausePeriods||[]).some(period=>isValidDateKey(period.startDate)&&date>=period.startDate&&(!isValidDateKey(period.endDate)||date<period.endDate));
+}
+function challengePauseDays(ch,start,endExclusive){
+ let count=0;
+ for(let date=start;date<endExclusive;date=shift(date,1))if(challengeIsPaused(ch,date))count++;
+ return count;
+}
+function challengeEffectiveEndDate(ch){
+ const base=shift(ch.startDate,(Number(ch.durationDays)||30)-1);
+ return shift(base,challengePauseDays(ch,ch.startDate,shift(today(),1)));
+}
+function challengeDayNumber(ch,date){
+ if(!isValidDateKey(date)||date<ch.startDate||challengeIsPaused(ch,date))return null;
+ const elapsed=Math.round((fromKey(date)-fromKey(ch.startDate))/86400000)+1;
+ return elapsed-challengePauseDays(ch,ch.startDate,shift(date,1));
+}
+function challengeScheduleForDate(ch,date){
+ if(ch.linkedHabitId){
+  const habit=habitProfile(ch.linkedHabitId);
+  if(habit)return habitScheduleForDate(habit,date);
  }
+ return scheduleForEntity(ch,date);
+}
+function challengeDateScheduled(ch,date){
+ const schedule=challengeScheduleForDate(ch,date);
+ return scheduleAppliesOnDate(schedule,date);
+}
+function challengeInRange(ch,date){
+ return date>=ch.startDate&&date<=challengeEffectiveEndDate(ch)&&!challengeIsPaused(ch,date)&&challengeDateScheduled(ch,date);
+}
+function getChallengeEntry(ch,date){
+ if(ch.linkedHabitId&&habitProfile(ch.linkedHabitId))return getHabitEntry(date,ch.linkedHabitId);
+ const entry=challengeRecords(ch)[date];
+ if(isRecord(entry)&&["done","missed","skipped","pending"].includes(entry.status))return entry;
+ return{status:"pending",note:"",updatedAt:null};
+}
+async function persistChallengeEntry(ch,date,status,note=""){
+ const cleanNote=String(note||"").trim();
+ if(ch.linkedHabitId&&habitProfile(ch.linkedHabitId))return persistHabitEntry(date,ch.linkedHabitId,status,cleanNote);
+ const records=challengeRecords(ch),before=records[date]?JSON.parse(JSON.stringify(records[date])):null;
+ if(!["done","missed","skipped","pending"].includes(status))return false;
+ if(status==="pending"&&!cleanNote)delete records[date];
+ else records[date]={status,note:cleanNote,updatedAt:new Date().toISOString()};
+ try{await save(true);return true}
+ catch(error){if(before)records[date]=before;else delete records[date];console.error(error);alert("Не удалось сохранить результат челленджа. Изменения отменены.");return false}
+}
+function challengeStats(ch){
+ const end=challengeEffectiveEndDate(ch),to=end<today()?end:today();
+ let total=0,done=0,missed=0,skipped=0;
+ const read=date=>{const entry=getChallengeEntry(ch,date);if(entry.status==="done")done++;else if(entry.status==="missed")missed++;else if(entry.status==="skipped")skipped++};
+ const start=fromKey(ch.startDate),firstMonday=shift(ch.startDate,-((start.getDay()+6)%7));
+ for(let week=firstMonday;week<=to;week=shift(week,7)){
+  const weekEnd=shift(week,6),periodStart=week>ch.startDate?week:ch.startDate,periodEnd=weekEnd<to?weekEnd:to;
+  if(periodEnd<periodStart)continue;
+  const schedule=challengeScheduleForDate(ch,periodStart);
+  if(schedule.type==="weekly"){
+   const expectedStart=ch.startDate>week?ch.startDate:week,expectedEnd=end<weekEnd?end:weekEnd;
+   let available=0;
+   for(let date=expectedStart;date<=expectedEnd;date=shift(date,1))if(!challengeIsPaused(ch,date))available++;
+   if(available){const partial=expectedStart!==week||expectedEnd!==weekEnd||challengePauseDays(ch,expectedStart,shift(expectedEnd,1))>0;total+=partial?Math.max(1,Math.ceil(schedule.timesPerWeek*available/7)):schedule.timesPerWeek}
+   for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeScheduleForDate(ch,date).type==="weekly")read(date);
+  }else{
+   for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeDateScheduled(ch,date)){total++;read(date)}
+  }
+ }
+ const pending=normaliseSchedule(challengeScheduleForDate(ch,to||ch.startDate)).type==="weekly"?Math.max(0,total-done):Math.max(0,total-done-missed-skipped);
+ return{total,done,missed,skipped,pending,percentage:total?Math.round(Math.min(done,total)/total*100):null,endDate:end};
+}
+function challengeColorValue(color){return({teal:"#43c8ae",blue:"#6fa8ee",amber:"#e5b46d",violet:"#aa93e8",coral:"#e88d83"})[color]||"#43c8ae"}
+function challengeCard(ch){
+ const stats=challengeStats(ch),end=challengeEffectiveEndDate(ch),state=challengeStateLabel(ch),progress=stats.percentage===null?"—":stats.percentage+"%",ratio=stats.total?stats.done+"/"+stats.total:"Нет оценённых дней";
+ return'<article class="challenge-card" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><button class="challenge-card-main" data-challenge-open="'+esc(ch.id)+'"><span class="challenge-card-icon">'+esc(ch.icon||"◷")+'</span><span class="challenge-card-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(state)+' · '+esc(habitScheduleText(challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate)))+'</small><small>'+fmt(ch.startDate,{day:"numeric",month:"short"})+' — '+fmt(end,{day:"numeric",month:"short",year:"numeric"})+'</small></span><span class="challenge-card-progress"><strong>'+progress+'</strong><small>'+ratio+'</small></span></button><div class="challenge-card-track"><i style="width:'+(stats.percentage||0)+'%"></i></div><div class="challenge-card-actions"><button class="mini" data-challenge-edit="'+esc(ch.id)+'">Настроить</button></div></article>';
 }
 function renderChallenge(){
- const ch=ensureChallenge();
- if(!ch){
-  app.innerHTML='<main class="shell">'+header("Челленджи","30 DAYS")+'<section class="panel empty-day"><div class="empty-icon">◷</div><h2>Пока нет челленджей</h2><p class="subtle">Здесь будут твои личные челленджи. После обновления можно будет создавать несколько челленджей с собственными сроками и расписанием.</p></section>'+nav()+'</main>';
-  bindNav();return;
- }
- const records=challengeRecords(ch),duration=Math.max(1,Math.min(3650,Number(ch.durationDays)||30)),n=challengeDayNumber(ch),day=Math.max(1,Math.min(duration,n));
- const passed=Object.values(records).filter(x=>x.status==="done"||x.status==="passed").length,violations=Object.values(records).filter(x=>x.status==="missed"||x.status==="violation").length,skipped=Object.values(records).filter(x=>x.status==="skipped").length,marked=passed+violations+skipped,remaining=Math.max(0,duration-marked),finished=n>duration,archived=ch.status==="archived";
- const tiles=Array.from({length:duration},(_,i)=>challengeDayTile(ch,i)).join(""),todayDate=n>=1&&n<=duration?shift(ch.startDate,n-1):null;
- let body='<section class="panel challenge-overview"><div class="challenge-overview-top"><div><div class="challenge-day">'+duration+'-ДНЕВНЫЙ ЧЕЛЛЕНДЖ</div><h2>'+esc(ch.name||ch.title||"Мой челлендж")+'</h2><p class="subtle">'+(archived?"Челлендж находится в архиве.":finished?"Все дни челленджа уже позади. Открой любой день, чтобы посмотреть запись.":"Отмечай каждый день честно. Историю можно исправлять.")+'</p></div><div class="challenge-count"><strong>'+passed+'</strong><span>/ '+duration+'</span></div></div><div class="challenge-progress"><div class="challenge-progress-track"><div style="width:'+(passed/duration*100)+'%"></div></div><div class="challenge-progress-caption"><span>Выполнено '+passed+'</span><span>Нарушений '+violations+'</span></div></div><div class="challenge-grid">'+tiles+'</div><div class="challenge-legend"><span><i class="legend-dot passed"></i> Выполнено</span><span><i class="legend-dot violation"></i> Нарушение</span><span><i class="legend-dot pending"></i> Не отмечено</span><span><i class="legend-dot future"></i> Будущий день</span></div></section>';
- if(todayDate)body+='<section class="panel challenge-today"><div class="challenge-day">СЕГОДНЯ · ДЕНЬ '+n+'</div><h2>Описание челленджа</h2><p>'+esc(challengeDescription(ch)||"Правила для этого челленджа пока не заданы.")+'</p><button class="secondary full" data-open-today="'+todayDate+'">Открыть запись за сегодня</button></section>';
- body+='<section class="panel"><h2>Сводка</h2><div class="stat-grid"><div><strong>'+passed+'</strong><span>соблюдённых дней</span></div><div><strong>'+violations+'</strong><span>нарушений</span></div><div><strong>'+skipped+'</strong><span>пропущено</span></div><div><strong>'+remaining+'</strong><span>ещё не отмечено</span></div></div></section>';
- if(archived)body+='<section class="panel"><button class="primary full" data-challenge-unarchive>Вернуть в активные</button></section>';
- else body+='<button class="secondary full" data-challenge-report>Итоговый отчёт</button><button class="secondary full" data-challenge-archive>Архивировать челлендж</button><button class="secondary full" data-challenge-delete>Удалить челлендж</button>';
- app.innerHTML='<main class="shell">'+header("Челленджи","30 DAYS")+body+nav()+'</main>';
- app.querySelectorAll("[data-challenge-day]").forEach(b=>b.onclick=()=>{const date=b.dataset.challengeDay,idx=Math.round((fromKey(date)-fromKey(ch.startDate))/86400000)+1;openChallengeDay(ch,date,idx)});
- app.querySelector("[data-open-today]")?.addEventListener("click",e=>openChallengeDay(ch,e.currentTarget.dataset.openToday,n));
- app.querySelector("[data-challenge-report]")?.addEventListener("click",()=>showChallengeReport(ch));
- app.querySelector("[data-challenge-archive]")?.addEventListener("click",()=>{if(!confirm("Архивировать челлендж? История сохранится."))return;ch.status="archived";ch.archivedAt=new Date().toISOString();save();renderChallenge()});
- app.querySelector("[data-challenge-unarchive]")?.addEventListener("click",()=>{ch.status="active";ch.archivedAt=null;save();renderChallenge()});
- app.querySelector("[data-challenge-delete]")?.addEventListener("click",()=>{if(!confirm("Удалить только челлендж и его историю? Ежедневник и шаблоны не изменятся."))return;db.challenges=db.challenges.filter(item=>item.id!==ch.id);save();renderChallenge()});
+ ensureChallengeList();
+ const active=db.challenges.filter(ch=>!["archived","completed"].includes(ch.status)),completed=db.challenges.filter(ch=>ch.status==="completed"),archived=db.challenges.filter(ch=>ch.status==="archived");
+ const content=items=>items.length?items.map(challengeCard).join(""):'<p class="subtle">Пока пусто.</p>';
+ app.innerHTML='<main class="shell">'+header("Челленджи","30 DAYS")+'<section class="panel"><div class="panel-heading"><h2>Мои челленджи</h2><button class="mini" id="challenge-create">＋ Создать</button></div><p class="subtle">Можно вести несколько целей одновременно. Результаты можно исправлять в календаре.</p>'+content(active)+'</section>'+(completed.length?'<section class="panel"><h2>Завершённые</h2>'+content(completed)+'</section>':'')+(archived.length?'<section class="panel"><details class="challenge-archive"><summary>Архив · '+archived.length+'</summary>'+content(archived)+'</details></section>':'')+nav()+'</main>';
+ app.querySelector("#challenge-create").onclick=()=>openChallengeEditor(null);
+ app.querySelectorAll("[data-challenge-open]").forEach(button=>button.onclick=()=>{selectedChallengeId=button.dataset.challengeOpen;challengeCalendarExpanded=false;renderChallenge()});
+ app.querySelectorAll("[data-challenge-edit]").forEach(button=>button.onclick=()=>openChallengeEditor(button.dataset.challengeEdit));
  bindNav();
 }
-function challengeHistory(ch){const records=challengeRecords(ch),dates=Object.keys(records).sort().reverse();return dates.length?dates.slice(0,10).map(k=>'<div class="challenge-history-row"><span>'+fmt(k,{day:'numeric',month:'short'})+'</span><strong class="'+(records[k].status==='done'?'good-text':records[k].status==='missed'?'bad-text':'')+'">'+challengeStatusLabel(records[k].status)+'</strong></div>').join(''):'<p class="subtle">Пока нет отметок.</p>'}
-function showChallengeReport(ch){const records=challengeRecords(ch),passed=Object.values(records).filter(x=>x.status==='done').length,violations=Object.values(records).filter(x=>x.status==='missed').length,skipped=Object.values(records).filter(x=>x.status==='skipped').length,duration=Number(ch.durationDays)||30,el=modal('<h2>Отчёт челленджа</h2><div class="stat-grid"><div><strong>'+passed+'</strong><span>соблюдённых дней</span></div><div><strong>'+violations+'</strong><span>нарушений</span></div><div><strong>'+skipped+'</strong><span>пропущено</span></div></div><p class="subtle">Старт: '+fmt(ch.startDate,{day:'numeric',month:'long',year:'numeric'})+'. Последний день: '+fmt(shift(ch.startDate,duration-1),{day:'numeric',month:'long',year:'numeric'})+'.</p><button class="primary" id="close-challenge-report">Закрыть</button>');el.querySelector('#close-challenge-report').onclick=()=>el.remove()}
+function openChallengeEditor(id){
+ const existing=id?db.challenges.find(item=>item.id===id):null;
+ if(id&&!existing)return;
+ const ch=existing?JSON.parse(JSON.stringify(existing)):null;
+ const schedule=normaliseSchedule(ch?.schedule),availableHabits=(db.habits||[]).filter(h=>h.active!==false&&h.status!=="archived");
+ const weekdayNames=[{id:1,name:"Пн"},{id:2,name:"Вт"},{id:3,name:"Ср"},{id:4,name:"Чт"},{id:5,name:"Пт"},{id:6,name:"Сб"},{id:7,name:"Вс"}];
+ const weekdayMarkup=weekdayNames.map(day=>'<label class="weekday-option"><input type="checkbox" data-challenge-weekday value="'+day.id+'" '+(schedule.weekdays.includes(day.id)?"checked":"")+'><span>'+day.name+'</span></label>').join("");
+ const habitOptions=availableHabits.map(habit=>'<option value="'+esc(habit.id)+'" '+(ch?.linkedHabitId===habit.id?"selected":"")+'>'+esc(habit.icon+" "+habit.name)+'</option>').join("");
+ const linkDisabled=!!ch;
+ const linkedHabit=ch?.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const html='<h2>'+(ch?"Настроить челлендж":"Новый челлендж")+'</h2>'+
+ '<div class="field"><label for="challenge-name">Название</label><input id="challenge-name" maxlength="80" value="'+esc(ch?.name||"")+'" placeholder="Например, 30 дней чтения"></div>'+
+ '<div class="field"><label for="challenge-icon">Значок</label><input id="challenge-icon" maxlength="6" value="'+esc(ch?.icon||"◷")+'" placeholder="◷"></div>'+
+ '<div class="field"><label for="challenge-description">Правила / описание</label><textarea id="challenge-description" rows="3" maxlength="1200" placeholder="Что именно считаем выполнением?">'+esc(ch?.description||"")+'</textarea></div>'+
+ '<div class="field"><label for="challenge-duration">Продолжительность, дней</label><input id="challenge-duration" type="number" min="1" max="3650" step="1" value="'+(ch?.durationDays||30)+'"></div>'+
+ '<div class="field"><label for="challenge-start">Дата начала</label><input id="challenge-start" type="date" value="'+esc(ch?.startDate||today())+'" '+(ch?"disabled":"")+'></div>'+
+ '<div class="field"><label for="challenge-color">Цвет</label><select id="challenge-color">'+[["teal","Бирюзовый"],["blue","Синий"],["amber","Янтарный"],["violet","Фиолетовый"],["coral","Коралловый"]].map(([value,label])=>'<option value="'+value+'" '+((ch?.color||"teal")===value?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
+ '<div class="field"><label for="challenge-link">Связать с постоянной привычкой</label><select id="challenge-link" '+(linkDisabled?"disabled":"")+'><option value="">Самостоятельный челлендж</option>'+habitOptions+'</select></div>'+
+ (ch?.linkedHabitId?'<p class="subtle">Связь фиксирована: отметки и комментарии берутся из журнала привычки «'+esc(linkedHabit?.name||"архивная привычка")+'».</p>':'<p class="subtle">При привязке к привычке календарь и отметки будут общими. Повторных записей не создаётся.</p>')+
+ '<div id="challenge-schedule-fields" '+(ch?.linkedHabitId?"hidden":"")+'><div class="field"><label for="challenge-schedule-type">Расписание</label><select id="challenge-schedule-type"><option value="daily" '+(schedule.type==="daily"?"selected":"")+'>Каждый день</option><option value="weekdays" '+(schedule.type==="weekdays"?"selected":"")+'>Выбранные дни недели</option><option value="weekly" '+(schedule.type==="weekly"?"selected":"")+'>Несколько раз в неделю</option></select></div><div class="field" id="challenge-weekdays-field" '+(schedule.type==="weekdays"?"":"hidden")+'><label>Дни недели</label><div class="weekday-options">'+weekdayMarkup+'</div></div><div class="field" id="challenge-times-field" '+(schedule.type==="weekly"?"":"hidden")+'><label for="challenge-times">Цель в неделю</label><input id="challenge-times" type="number" min="1" max="7" step="1" value="'+(schedule.timesPerWeek||3)+'"></div></div>'+
+ '<p class="form-error" id="challenge-editor-error" role="alert" hidden></p><button class="primary" id="challenge-editor-save">Сохранить</button><button class="secondary" data-challenge-editor-close>Отмена</button>';
+ const el=modal(html),type=el.querySelector("#challenge-schedule-type"),scheduleFields=el.querySelector("#challenge-schedule-fields"),weekdaysField=el.querySelector("#challenge-weekdays-field"),timesField=el.querySelector("#challenge-times-field"),link=el.querySelector("#challenge-link"),error=el.querySelector("#challenge-editor-error"),saveButton=el.querySelector("#challenge-editor-save");
+ const syncSchedule=()=>{if(!type)return;weekdaysField.hidden=type.value!=="weekdays";timesField.hidden=type.value!=="weekly"};
+ type?.addEventListener("change",syncSchedule);link.onchange=()=>{scheduleFields.hidden=!!link.value;};
+ el.querySelector("[data-challenge-editor-close]").onclick=()=>el.remove();
+ saveButton.onclick=async()=>{
+  const name=el.querySelector("#challenge-name").value.trim(),startDate=ch?ch.startDate:el.querySelector("#challenge-start").value,durationDays=Number(el.querySelector("#challenge-duration").value),linkedHabitId=ch?ch.linkedHabitId:(link.value||null);
+  if(!name){error.textContent="Введи название челленджа.";error.hidden=false;el.querySelector("#challenge-name").focus();return}
+  if(!isValidDateKey(startDate)){error.textContent="Укажи корректную дату начала.";error.hidden=false;return}
+  if(!Number.isInteger(durationDays)||durationDays<1||durationDays>3650){error.textContent="Продолжительность должна быть от 1 до 3650 дней.";error.hidden=false;return}
+  const selectedHabit=linkedHabitId?habitProfile(linkedHabitId):null;
+  if(linkedHabitId&&!selectedHabit){error.textContent="Выбранная привычка больше не найдена.";error.hidden=false;return}
+  if(selectedHabit&&startDate<selectedHabit.startDate){error.textContent="Дата начала челленджа не может быть раньше начала выбранной привычки.";error.hidden=false;return}
+  let nextSchedule;
+  if(selectedHabit)nextSchedule=habitScheduleForDate(selectedHabit,startDate);
+  else{
+   const scheduleType=type?.value||"daily",days=Array.from(el.querySelectorAll("[data-challenge-weekday]:checked")).map(input=>Number(input.value)),times=Number(el.querySelector("#challenge-times")?.value||3);
+   if(scheduleType==="weekdays"&&!days.length){error.textContent="Выбери хотя бы один день недели.";error.hidden=false;return}
+   if(scheduleType==="weekly"&&(!Number.isInteger(times)||times<1||times>7)){error.textContent="Укажи цель от 1 до 7 раз в неделю.";error.hidden=false;return}
+   nextSchedule=normaliseSchedule({type:scheduleType,weekdays:days,timesPerWeek:times});
+  }
+  const timestamp=new Date().toISOString(),icon=el.querySelector("#challenge-icon").value.trim()||"◷",description=el.querySelector("#challenge-description").value.trim(),color=el.querySelector("#challenge-color").value;
+  const snapshot=JSON.parse(JSON.stringify(db.challenges||[]));
+  if(ch){
+   const index=db.challenges.findIndex(item=>item.id===ch.id),current=db.challenges[index];
+   if(!current){error.textContent="Челлендж больше не найден.";error.hidden=false;return}
+   const oldSchedule=scheduleForEntity(current,today()),scheduleChanged=!current.linkedHabitId&&JSON.stringify(oldSchedule)!==JSON.stringify(nextSchedule);
+   let history=normaliseScheduleHistory(current.scheduleHistory,current.startDate,current.schedule);
+   if(scheduleChanged)history=updateScheduleHistory(current,nextSchedule,nextScheduleEffectiveDate(oldSchedule,nextSchedule));
+   Object.assign(current,{name,icon,description,color,durationDays,schedule:nextSchedule,scheduleHistory:history,updatedAt:timestamp});
+   if(current.status==="scheduled"&&current.startDate<=today())current.status="active";
+  }else{
+   const next={id:crypto.randomUUID(),name,title:name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:[{fromDate:startDate,schedule:nextSchedule}],linkedHabitId,status:startDate>today()?"scheduled":"active",records:{},pausePeriods:[],createdAt:timestamp,updatedAt:timestamp,archivedAt:null};
+   db.challenges.push(next);selectedChallengeId=next.id;
+  }
+  saveButton.disabled=true;saveButton.textContent="Сохранение…";
+  try{await save(true);el.remove();challengeCalendarExpanded=false;renderChallenge()}
+  catch(saveError){db.challenges=snapshot;if(!ch)selectedChallengeId=null;error.textContent="Не удалось сохранить челлендж. Изменения отменены.";error.hidden=false;saveButton.disabled=false;saveButton.textContent="Сохранить";console.error(saveError)}
+ };
+}
+function openChallengeDay(ch,date){
+ if(!challengeInRange(ch,date)||date>today())return;
+ const initial=getChallengeEntry(ch,date),day=challengeDayNumber(ch,date),archived=ch.status==="archived";
+ const sharedHabit=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const el=modal('<div class="challenge-modal-kicker">ДЕНЬ '+day+'</div><h2>'+fmt(date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2>'+(challengeDescription(ch)?'<div class="challenge-rule"><strong>Правила</strong><p>'+esc(challengeDescription(ch))+'</p></div>':"")+(sharedHabit?'<p class="subtle">Отметка общая с привычкой «'+esc(sharedHabit.name)+'».</p>':"")+'<div class="field"><label for="challenge-day-status">Результат</label><select id="challenge-day-status"><option value="pending" '+(initial.status==="pending"?"selected":"")+'>Не отмечено</option><option value="done" '+(initial.status==="done"?"selected":"")+'>Выполнено</option><option value="missed" '+(initial.status==="missed"?"selected":"")+'>Не выполнено</option><option value="skipped" '+(initial.status==="skipped"?"selected":"")+'>Пропущено</option></select></div><div class="field"><label for="challenge-day-note">Комментарий</label><textarea id="challenge-day-note" rows="4" maxlength="1200" placeholder="Что произошло в этот день?">'+esc(initial.note||"")+'</textarea></div><p class="form-error" id="challenge-day-error" role="alert" hidden></p><button class="primary" id="challenge-day-save">Сохранить</button><button class="secondary" data-challenge-day-close>Закрыть без изменений</button>');
+ const button=el.querySelector("#challenge-day-save"),error=el.querySelector("#challenge-day-error");
+ el.querySelector("[data-challenge-day-close]").onclick=()=>el.remove();
+ button.onclick=async()=>{
+  const status=el.querySelector("#challenge-day-status").value,note=el.querySelector("#challenge-day-note").value.trim();
+  button.disabled=true;button.textContent="Сохранение…";
+  const ok=await persistChallengeEntry(ch,date,status,note);
+  if(ok){el.remove();renderChallengeDetail(ch)}else{error.textContent="Не удалось сохранить запись. Проверь хранилище и повтори попытку.";error.hidden=false;button.disabled=false;button.textContent="Сохранить"}
+ };
+}
+function challengeTile(ch,date){
+ const entry=getChallengeEntry(ch,date),status=challengeIsPaused(ch,date)?"paused":challengeInRange(ch,date)?entry.status:"rest",future=date>today(),day=challengeDayNumber(ch,date),current=date===today(),classes=status==="done"?"is-passed":status==="missed"?"is-violation":status==="skipped"?"is-skipped":status==="paused"?"is-paused":status==="rest"?"is-rest":"is-pending",disabled=future||status==="paused"||status==="rest"||ch.status==="archived";
+ const mark=status==="done"?"✓":status==="missed"?"×":status==="skipped"?"–":status==="paused"?"Ⅱ":status==="rest"?"·":future?"·":"";
+ const label=fmt(date,{weekday:"long",day:"numeric",month:"long"})+": "+(status==="paused"?"на паузе":status==="rest"?"день без отметки по расписанию":challengeStatusLabel(status));
+ return'<button class="challenge-tile '+classes+(current?" is-current":"")+(future?" is-future":"")+'" data-challenge-day="'+date+'" aria-label="'+esc(label)+'" '+(disabled?"disabled":"")+'><span class="challenge-tile-number">'+(day||fromKey(date).getDate())+'</span><span class="challenge-tile-mark">'+mark+'</span></button>';
+}
+async function persistChallengeMutation(ch,mutate,message){
+ const before=JSON.parse(JSON.stringify(db.challenges||[]));
+ try{mutate();await save(true);return true}
+ catch(error){db.challenges=before;console.error(error);alert(message||"Не удалось сохранить изменения челленджа. Изменения отменены.");return false}
+}
+function challengeCalendarMarkup(ch,expanded){
+ const end=challengeEffectiveEndDate(ch),to=expanded?end:(end<shift(ch.startDate,29)?end:shift(ch.startDate,29)),months=[];
+ for(let month=monthKey(ch.startDate);month<=monthKey(to);){
+  const [year,monthNumber]=month.split("-").map(Number),first=dateKey(new Date(year,monthNumber-1,1,12)),last=dateKey(new Date(year,monthNumber,0,12)),periodStart=first>ch.startDate?first:ch.startDate,periodEnd=last<to?last:to,offset=(fromKey(periodStart).getDay()+6)%7,cells=[];
+  for(let i=0;i<offset;i++)cells.push('<div class="challenge-calendar-blank"></div>');
+  for(let date=periodStart;date<=periodEnd;date=shift(date,1))cells.push(challengeTile(ch,date));
+  months.push('<section class="challenge-calendar-month"><h3>'+new Intl.DateTimeFormat("ru-RU",{month:"long",year:"numeric"}).format(fromKey(periodStart))+'</h3><div class="challenge-grid">'+cells.join("")+'</div></section>');
+  month=monthKey(shift(last,1));
+ }
+ return months.join("");
+}
+async function renderChallengeDetail(ch){
+ const end=challengeEffectiveEndDate(ch),stats=challengeStats(ch),state=challengeStateLabel(ch),schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate),expanded=challengeCalendarExpanded,linked=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const statusSummary=stats.total?stats.done+"/"+stats.total:"—",allCalendarEnd=challengeCalendarMarkup(ch,expanded);
+ let actions="";
+ if(ch.status==="paused")actions+='<button class="primary full" data-challenge-resume>Продолжить челлендж</button>';
+ else if(!["archived","completed"].includes(ch.status))actions+='<button class="secondary full" data-challenge-pause>Поставить на паузу</button><button class="secondary full" data-challenge-finish>Завершить досрочно</button>';
+ if(ch.status==="archived")actions+='<button class="primary full" data-challenge-unarchive>Вернуть в активные</button>';
+ else if(ch.status!=="completed")actions+='<button class="secondary full" data-challenge-archive>В архив</button>';
+ actions+='<button class="secondary full" data-challenge-duplicate>Создать копию</button><button class="secondary full" data-challenge-delete>Удалить челлендж</button>';
+ app.innerHTML='<main class="shell"><div class="challenge-detail-toolbar"><button class="mini" data-challenge-back>‹ Все челленджи</button><button class="mini" data-challenge-edit="'+esc(ch.id)+'">Настроить</button></div>'+header((ch.icon||"◷")+" "+ch.name,"ЧЕЛЛЕНДЖ")+'<section class="panel challenge-overview" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><div class="challenge-overview-top"><div><span class="challenge-state">'+esc(state)+'</span><h2>'+esc(ch.name)+'</h2><p class="subtle">'+esc(habitScheduleText(schedule))+'</p></div><div class="challenge-count"><strong>'+stats.done+'</strong><span>/ '+stats.total+'</span></div></div><p class="subtle">'+fmt(ch.startDate,{day:"numeric",month:"long",year:"numeric"})+' — '+fmt(end,{day:"numeric",month:"long",year:"numeric"})+' · '+ch.durationDays+' активных дней</p>'+(ch.description?'<p>'+esc(ch.description)+'</p>':"")+(linked?'<p class="challenge-linked">Общий журнал с привычкой: <strong>'+esc(linked.icon+" "+linked.name)+'</strong>. Изменение отметки отражается в обоих разделах.</p>':"")+'<div class="challenge-progress"><div class="challenge-progress-track"><div style="width:'+(stats.percentage||0)+'%"></div></div><div class="challenge-progress-caption"><span>Выполнено '+stats.done+'</span><span>Цель '+stats.total+'</span></div></div><div class="stat-grid"><div><strong>'+stats.missed+'</strong><span>не выполнено</span></div><div><strong>'+stats.skipped+'</strong><span>пропущено</span></div><div><strong>'+stats.pending+'</strong><span>осталось по цели</span></div><div><strong>'+((Number(stats.percentage)||0))+'%</strong><span>выполнение</span></div></div></section><section class="panel"><div class="panel-heading"><h2>Календарь</h2>'+(expanded?'<button class="mini challenge-calendar-collapse" data-challenge-calendar-collapse>Свернуть</button>':'')+'</div><p class="subtle">'+(expanded?"Весь срок челленджа сгруппирован по месяцам.":"Первые 30 календарных дней. Открой полный календарь для всей истории.")+'</p>'+allCalendarEnd+(!expanded&&end>shift(ch.startDate,29)?'<button class="secondary full" data-challenge-calendar-expand>Показать весь календарь</button>':"")+'<div class="challenge-legend"><span><i class="legend-dot passed"></i> Выполнено</span><span><i class="legend-dot violation"></i> Не выполнено</span><span><i class="legend-dot pending"></i> Не отмечено</span><span><i class="legend-dot future"></i> Будущий день</span></div></section>'+ (ch.status==="completed"?'<section class="panel"><h2>Челлендж завершён</h2><p class="subtle">История сохранена. Можно просмотреть и исправить прошлые отметки.</p></section>':"")+'<section class="panel challenge-actions">'+actions+'</section>'+nav()+'</main>';
+ app.querySelector("[data-challenge-back]").onclick=()=>{selectedChallengeId=null;challengeCalendarExpanded=false;renderChallenge()};
+ app.querySelector("[data-challenge-edit]").onclick=()=>openChallengeEditor(ch.id);
+ app.querySelector("[data-challenge-calendar-expand]")?.addEventListener("click",()=>{challengeCalendarExpanded=true;renderChallengeDetail(ch)});
+ app.querySelector("[data-challenge-calendar-collapse]")?.addEventListener("click",()=>{challengeCalendarExpanded=false;renderChallengeDetail(ch)});
+ app.querySelectorAll("[data-challenge-day]").forEach(button=>button.onclick=()=>openChallengeDay(ch,button.dataset.challengeDay));
+ app.querySelector("[data-challenge-pause]")?.addEventListener("click",async()=>{
+  if(!confirm("Поставить челлендж на паузу? Срок остановится, а дата завершения сдвинется."))return;
+  await persistChallengeMutation(ch,()=>{ch.pausePeriods=Array.isArray(ch.pausePeriods)?ch.pausePeriods:[];ch.pausePeriods.push({startDate:today(),endDate:null});ch.status="paused";ch.updatedAt=new Date().toISOString()}, "Не удалось поставить челлендж на паузу.");
+  renderChallengeDetail(ch);
+ });
+ app.querySelector("[data-challenge-resume]")?.addEventListener("click",async()=>{
+  await persistChallengeMutation(ch,()=>{const period=[...(ch.pausePeriods||[])].reverse().find(item=>!item.endDate);if(period)period.endDate=today();ch.status=ch.startDate>today()?"scheduled":"active";ch.updatedAt=new Date().toISOString()}, "Не удалось продолжить челлендж.");
+  renderChallengeDetail(ch);
+ });
+ app.querySelector("[data-challenge-finish]")?.addEventListener("click",async()=>{
+  if(!confirm("Завершить челлендж сейчас? История сохранится."))return;
+  await persistChallengeMutation(ch,()=>{ch.status="completed";ch.completedAt=new Date().toISOString();ch.updatedAt=new Date().toISOString()}, "Не удалось завершить челлендж.");
+  renderChallengeDetail(ch);
+ });
+ app.querySelector("[data-challenge-archive]")?.addEventListener("click",async()=>{
+  if(!confirm("Переместить челлендж в архив? Результаты останутся доступны."))return;
+  await persistChallengeMutation(ch,()=>{ch.status="archived";ch.archivedAt=new Date().toISOString();ch.updatedAt=new Date().toISOString()}, "Не удалось архивировать челлендж.");
+  renderChallengeDetail(ch);
+ });
+ app.querySelector("[data-challenge-unarchive]")?.addEventListener("click",async()=>{
+  await persistChallengeMutation(ch,()=>{ch.status=ch.startDate>today()?"scheduled":"active";ch.archivedAt=null;ch.updatedAt=new Date().toISOString()}, "Не удалось восстановить челлендж.");
+  renderChallengeDetail(ch);
+ });
+ app.querySelector("[data-challenge-duplicate]")?.addEventListener("click",async()=>{
+  const copy={...JSON.parse(JSON.stringify(ch)),id:crypto.randomUUID(),name:ch.name+" — копия",title:ch.name+" — копия",startDate:today(),status:"active",records:{},pausePeriods:[],linkedHabitId:null,scheduleHistory:[{fromDate:today(),schedule:normaliseSchedule(schedule)}],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),archivedAt:null,completedAt:null};
+  const before=JSON.parse(JSON.stringify(db.challenges));db.challenges.push(copy);
+  try{await save(true);selectedChallengeId=copy.id;challengeCalendarExpanded=false;renderChallengeDetail(copy)}
+  catch(error){db.challenges=before;alert("Не удалось создать копию челленджа. Изменения отменены.");console.error(error)}
+ });
+ app.querySelector("[data-challenge-delete]")?.addEventListener("click",async()=>{
+  if(!confirm("Удалить челлендж и его собственные записи? Связанные записи привычки останутся в журнале привычки."))return;
+  const before=JSON.parse(JSON.stringify(db.challenges));db.challenges=db.challenges.filter(item=>item.id!==ch.id);
+  try{await save(true);selectedChallengeId=null;renderChallenge()}
+  catch(error){db.challenges=before;alert("Не удалось удалить челлендж. Изменения отменены.");console.error(error)}
+ });
+ bindNav();
+}
 function renderDay(){const d=getDay(selectedDate),p=progress(d),isFuture=selectedDate>today();let body="";
 if(!d){body='<section class="panel empty-day"><div class="empty-icon">◷</div><h2>Записи за этот день пока нет</h2><p class="subtle">Пустые дни не считаются выполненными и не заполняются автоматически.</p><button class="primary" data-create-day '+(isFuture?"disabled":"")+'>Создать запись за день</button></section>'}
 else{const dayTaskStats=taskStats((d.sections||[]).flatMap(section=>section.tasks||[])),progressTitle=dayTaskStats.total?dayTaskStats.done+" из "+dayTaskStats.total+" задач выполнено":dayTaskStats.hasTasks?"Нет задач для оценки":"План пока пустой",progressHint=dayTaskStats.total?"Важность задач учитывается в процентах":dayTaskStats.hasTasks?"Все добавленные задачи отмечены как неактуальные":"Добавь задачи в разделы, чтобы начать отслеживание";body='<section class="progress day-progress"><div class="progress-row"><div class="progress-copy"><span class="subtle">Выполнение дня</span><div class="progress-detail">'+progressTitle+'</div></div><strong class="percent">'+(p===null?"—":p+"%")+'</strong></div><div class="track"><div class="fill" style="width:'+(p||0)+'%"></div></div><div class="progress-actions"><span class="progress-note">'+progressHint+'</span><button class="day-finish-action" data-finish-day>'+(d.completedAt?'Итог дня':'Завершить день')+'</button></div></section><div id="sections">'+(d.sections||[]).map(s=>{const stats=taskStats(s.tasks),subtitle=stats.total?stats.done+" из "+stats.total+" выполнено":stats.hasTasks?"Все задачи не актуальны":"Пока нет задач",count=stats.total?stats.done+"/"+stats.total:"—";return '<section class="section"><button class="section-head" data-toggle="'+esc(s.id)+'" data-edit-section="'+esc(s.id)+'" aria-expanded="true" aria-controls="list-'+esc(s.id)+'"><span class="section-icon">'+esc(s.icon)+'</span><span class="section-heading"><strong>'+esc(s.name)+'</strong><small>'+subtitle+'</small></span><span class="section-count">'+count+'</span><span class="chevron">⌄</span></button>'+(stats.percentage===null?'':'<div class="section-progress-track" aria-hidden="true"><div class="section-progress-fill" style="width:'+stats.percentage+'%"></div></div>')+'<div class="task-list" id="list-'+esc(s.id)+'">'+s.tasks.map(t=>'<div class="task '+(t.done?"done":t.status==="na"?"na":"")+'" role="button" tabindex="0" aria-label="'+(t.status==="na"?"Вернуть задачу в план: ":t.done?"Снять отметку: ":"Отметить задачу: ")+esc(t.name)+'" aria-pressed="'+(t.done?"true":"false")+'" aria-keyshortcuts="F2" aria-description="Enter или Пробел — отметить; F2 или удержание — редактировать." data-task-row="'+esc(s.id)+'|'+esc(t.id)+'" data-edit-task="'+esc(s.id)+'|'+esc(t.id)+'"><span class="check '+(t.done?"done":"")+'">'+(t.done?"✓":"")+'</span><span class="task-main">'+(t.icon?'<span class="task-icon">'+esc(t.icon)+'</span>':'')+'<span class="task-name">'+esc(t.name)+'</span>'+(t.time?'<small class="task-time">'+esc(t.time)+'</small>':'')+'</span></div>').join("")+(['morning','work','personal','activity','growth','evening'].includes(s.id)?'<button class="add" data-add="'+esc(s.id)+'">＋ Добавить задачу</button>':"")+'</div></section>'}).join("")+'</div><button class="secondary full" data-save-template>Сохранить этот день как шаблон</button>'+(db.habitsEnabled?'<section class="panel"><div class="panel-heading"><h2>Ключевые привычки</h2><button class="mini" data-add-day-habit>＋ Добавить</button></div>'+(d.habitDefinitions||[]).filter(h=>h.active!==false&&habitIsScheduled(h,selectedDate)).map(h=>{const entry=getHabitEntry(selectedDate,h.id),status=entry.status||"pending";return '<div class="habit" data-edit-habit="'+esc(h.id)+'" data-habit-row="'+esc(h.id)+'"><button class="habit-title" data-habit-detail="'+esc(h.id)+'"><span class="habit-icon">'+esc(h.icon||'•')+'</span><span class="habit-name">'+esc(h.name)+'</span></button><button type="button" class="check habit-check '+(status==="done"?"done":status==="missed"?"missed":status==="skipped"?"skipped":"")+'" data-habit-toggle="'+esc(h.id)+'" aria-label="'+esc(h.name)+': '+habitStatusLabel(status)+'" aria-pressed="'+(status==="done"?"true":"false")+'">'+(status==="done"?"✓":status==="missed"?"×":status==="skipped"?"–":"")+'</button></div>'}).join("")+'</section>':'')+'<details class="panel collapsible" data-panel="metrics" '+(detailsOpen.metrics?'open':'')+'><summary><span><strong>Показатели дня</strong></span><i>⌄</i></summary>'+metric("Сон — лёг / проснулся","sleep","Например, 00:00 — 08:00",d)+metric("Калории","calories","ккал",d)+metric("Белок, г","protein","граммы",d)+metric("Шаги","steps","шаги",d)+metric("Намазы","prayers","0–5",d)+metric("Страницы Корана","quran","страницы",d)+metric("Тренировка / отдых","workout","Например, силовая / отдых",d)+metric("Экранное время","screenTime","Часы и минуты",d)+metric("Бесцельное залипание","scrolling","Минуты",d)+metric("Энергия и настроение","energy","Например, 7/10",d)+'</details><details class="panel collapsible" data-panel="reflection" '+(detailsOpen.reflection?'open':'')+'><summary><span><strong>Итоги дня</strong></span><i>⌄</i></summary>'+reflection("Что получилось хорошо?","good",d)+reflection("Что улучшить завтра?","improve",d)+reflection("Главная мысль дня","thought",d)+'</details>'}
