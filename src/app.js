@@ -195,7 +195,7 @@ function challengeStateLabel(ch){
  if(ch.status==="archived")return"Архив";
  if(ch.status==="completed")return"Завершён";
  if(ch.status==="paused")return"На паузе";
- if(ch.status==="scheduled"||ch.startDate>today())return"Запланирован";
+ if(ch.startDate>today())return"Запланирован";
  return"Активен";
 }
 function challengeIsPaused(ch,date){
@@ -208,7 +208,9 @@ function challengePauseDays(ch,start,endExclusive){
 }
 function challengeEffectiveEndDate(ch){
  const base=shift(ch.startDate,(Number(ch.durationDays)||30)-1);
- return shift(base,challengePauseDays(ch,ch.startDate,shift(today(),1)));
+ const planned=shift(base,challengePauseDays(ch,ch.startDate,shift(today(),1)));
+ const completedDate=isValidDateKey(String(ch.completedAt||"").slice(0,10))?String(ch.completedAt).slice(0,10):null;
+ return ch.status==="completed"&&completedDate&&completedDate<planned?completedDate:planned;
 }
 function challengeDayNumber(ch,date){
  if(!isValidDateKey(date)||date<ch.startDate||challengeIsPaused(ch,date))return null;
@@ -385,7 +387,7 @@ async function renderChallengeDetail(ch){
  if(ch.status==="paused")actions+='<button class="primary full" data-challenge-resume>Продолжить челлендж</button>';
  else if(!["archived","completed"].includes(ch.status))actions+='<button class="secondary full" data-challenge-pause>Поставить на паузу</button><button class="secondary full" data-challenge-finish>Завершить досрочно</button>';
  if(ch.status==="archived")actions+='<button class="primary full" data-challenge-unarchive>Вернуть в активные</button>';
- else if(ch.status!=="completed")actions+='<button class="secondary full" data-challenge-archive>В архив</button>';
+ else actions+='<button class="secondary full" data-challenge-archive>В архив</button>';
  actions+='<button class="secondary full" data-challenge-duplicate>Создать копию</button><button class="secondary full" data-challenge-delete>Удалить челлендж</button>';
  app.innerHTML='<main class="shell"><div class="challenge-detail-toolbar"><button class="mini" data-challenge-back>‹ Все челленджи</button><button class="mini" data-challenge-edit="'+esc(ch.id)+'">Настроить</button></div>'+header((ch.icon||"◷")+" "+ch.name,"ЧЕЛЛЕНДЖ")+'<section class="panel challenge-overview" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><div class="challenge-overview-top"><div><span class="challenge-state">'+esc(state)+'</span><h2>'+esc(ch.name)+'</h2><p class="subtle">'+esc(habitScheduleText(schedule))+'</p></div><div class="challenge-count"><strong>'+stats.done+'</strong><span>/ '+stats.total+'</span></div></div><p class="subtle">'+fmt(ch.startDate,{day:"numeric",month:"long",year:"numeric"})+' — '+fmt(end,{day:"numeric",month:"long",year:"numeric"})+' · '+ch.durationDays+' активных дней</p>'+(ch.description?'<p>'+esc(ch.description)+'</p>':"")+(linked?'<p class="challenge-linked">Общий журнал с привычкой: <strong>'+esc(linked.icon+" "+linked.name)+'</strong>. Изменение отметки отражается в обоих разделах.</p>':"")+'<div class="challenge-progress"><div class="challenge-progress-track"><div style="width:'+(stats.percentage||0)+'%"></div></div><div class="challenge-progress-caption"><span>Выполнено '+stats.done+'</span><span>Цель '+stats.total+'</span></div></div><div class="stat-grid"><div><strong>'+stats.missed+'</strong><span>не выполнено</span></div><div><strong>'+stats.skipped+'</strong><span>пропущено</span></div><div><strong>'+stats.pending+'</strong><span>осталось по цели</span></div><div><strong>'+((Number(stats.percentage)||0))+'%</strong><span>выполнение</span></div></div></section><section class="panel"><div class="panel-heading"><h2>Календарь</h2>'+(expanded?'<button class="mini challenge-calendar-collapse" data-challenge-calendar-collapse>Свернуть</button>':'')+'</div><p class="subtle">'+(expanded?"Весь срок челленджа сгруппирован по месяцам.":"Первые 30 календарных дней. Открой полный календарь для всей истории.")+'</p>'+allCalendarEnd+(!expanded&&end>shift(ch.startDate,29)?'<button class="secondary full" data-challenge-calendar-expand>Показать весь календарь</button>':"")+'<div class="challenge-legend"><span><i class="legend-dot passed"></i> Выполнено</span><span><i class="legend-dot violation"></i> Не выполнено</span><span><i class="legend-dot pending"></i> Не отмечено</span><span><i class="legend-dot future"></i> Будущий день</span></div></section>'+ (ch.status==="completed"?'<section class="panel"><h2>Челлендж завершён</h2><p class="subtle">История сохранена. Можно просмотреть и исправить прошлые отметки.</p></section>':"")+'<section class="panel challenge-actions">'+actions+'</section>'+nav()+'</main>';
  app.querySelector("[data-challenge-back]").onclick=()=>{selectedChallengeId=null;challengeCalendarExpanded=false;renderChallenge()};
