@@ -505,8 +505,9 @@ function editTemplateHabit(id){
   const name=el.querySelector('#hn').value.trim();
   if(!name){error.textContent="Название привычки не может быть пустым.";error.hidden=false;el.querySelector('#hn').focus();return}
   const snapshot=templateStateSnapshot(),data={name,icon:el.querySelector('#hi').value.trim()||'•',description:el.querySelector('#hdsc').value.trim(),active:el.querySelector('#ha')?el.querySelector('#ha').checked:true};
-  if(h)Object.assign(h,data);else db.template.habitDefinitions.push({id:crypto.randomUUID(),...data,schedule:{type:"daily",weekdays:[],timesPerWeek:null}});
-  syncHabitMaster(h);saveButton.disabled=true;if(deleteButton)deleteButton.disabled=true;el.remove();
+  let target=h;
+  if(h)Object.assign(h,data);else{target={id:crypto.randomUUID(),...data,schedule:{type:"daily",weekdays:[],timesPerWeek:null}};db.template.habitDefinitions.push(target)}
+  syncHabitMaster(target);saveButton.disabled=true;if(deleteButton)deleteButton.disabled=true;el.remove();
   await persistTemplateState(snapshot,"Не удалось сохранить привычку. Изменения отменены.");
  };
  if(deleteButton)deleteButton.onclick=async()=>{
