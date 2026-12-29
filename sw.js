@@ -1,5 +1,21 @@
-const CACHE = "30-days-shell-v3";
-const FILES = ["./","./index.html","./manifest.json","./src/app.js","./src/styles/app.css","./assets/icons/icon-192.svg"];
-self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
-self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener("fetch",e=>{if(e.request.method!=="GET"||new URL(e.request.url).origin!==location.origin)return;e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).then(res=>{if(res.ok){const copy=res.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));}return res;}).catch(()=>caches.match("./index.html"))));});
+const CACHE="30-days-shell-v4";
+const FILES=["./","./index.html","./manifest.json","./src/app.js?v=4","./src/styles/app.css?v=4","./assets/icons/icon-192.svg"];
+self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())));
+self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(name=>name.startsWith("30-days-shell-")&&name!==CACHE).map(name=>caches.delete(name)))).then(()=>self.clients.claim())));
+self.addEventListener("fetch",event=>{
+ const request=event.request;
+ if(request.method!=="GET"||new URL(request.url).origin!==location.origin)return;
+ const url=new URL(request.url);
+ const isDocument=request.mode==="navigate";
+ const isAppAsset=url.pathname.endsWith("/src/app.js")||url.pathname.endsWith("/src/styles/app.css")||url.pathname.endsWith("/index.html");
+ if(!isDocument&&!isAppAsset)return;
+ event.respondWith((async()=>{
+  try{
+   const fresh=await fetch(request,{cache:"no-store"});
+   if(fresh&&fresh.ok){const copy=fresh.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));return fresh}
+  }catch(error){}
+  const cached=await caches.match(request)||await caches.match("./index.html");
+  if(cached)return cached;
+  return new Response("Offline",{status:503,statusText:"Offline"});
+ })());
+});
