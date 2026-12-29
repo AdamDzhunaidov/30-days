@@ -302,16 +302,20 @@ function habitRangeStats(habit,start,end){
  if(to<from)return{total:0,done:0,missed:0,skipped:0,pending:0,percentage:null};
  let total=0,done=0,missed=0,skipped=0;
  const read=date=>{const entry=getHabitEntry(date,habit.id);if(entry.status==="done")done++;else if(entry.status==="missed")missed++;else if(entry.status==="skipped")skipped++};
- if(normaliseSchedule(habit.schedule).type!=="weekly"){
-  for(let date=from;date<=to;date=shift(date,1))if(habitIsScheduled(habit,date)){total++;read(date)}
- }else{
-  const frequency=normaliseSchedule(habit.schedule).timesPerWeek,startDate=fromKey(from),monday=fromKey(shift(from,-((startDate.getDay()+6)%7)));
-  for(let week=dateKey(monday);week<=to;week=shift(week,7)){
-   const weekEnd=shift(week,6),periodStart=week>from?week:from,periodEnd=weekEnd<to?weekEnd:to;
-   if(periodEnd<periodStart)continue;
-   const available=Math.round((fromKey(periodEnd)-fromKey(periodStart))/86400000)+1,partialStart=periodStart!==week,target=partialStart?Math.max(1,Math.ceil(frequency*available/7)):frequency;
-   total+=target;
-   for(let date=periodStart;date<=periodEnd;date=shift(date,1))read(date);
+ const first=fromKey(from),firstMonday=dateKey(fromKey(shift(from,-((first.getDay()+6)%7))));
+ const archivedEnd=habit.status==="archived"&&habit.archivedAt?String(habit.archivedAt).slice(0,10):"9999-12-31";
+ for(let week=firstMonday;week<=to;week=shift(week,7)){
+  const weekEnd=shift(week,6),periodStart=week>from?week:from,periodEnd=weekEnd<to?weekEnd:to;
+  if(periodEnd<periodStart)continue;
+  const schedule=scheduleForEntity(habit,periodStart);
+  if(schedule.type==="weekly"){
+   const expectedStart=habit.startDate>week?habit.startDate:week,expectedEnd=archivedEnd<weekEnd?archivedEnd:weekEnd;
+   if(expectedEnd<expectedStart)continue;
+   const available=Math.round((fromKey(expectedEnd)-fromKey(expectedStart))/86400000)+1,partial=expectedStart!==week||expectedEnd!==weekEnd;
+   total+=partial?Math.max(1,Math.ceil(schedule.timesPerWeek*available/7)):schedule.timesPerWeek;
+   for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(scheduleForEntity(habit,date).type==="weekly")read(date);
+  }else{
+   for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(habitIsScheduled(habit,date)){total++;read(date)}
   }
  }
  return{total,done,missed,skipped,pending:Math.max(0,total-done-missed-skipped),percentage:total?Math.round(Math.min(done,total)/total*100):null};
