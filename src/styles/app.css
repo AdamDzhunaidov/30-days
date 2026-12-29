@@ -141,3 +141,5 @@
 .challenge-period-grid .habit-stat strong{font-size:22px}
 .challenge-examples{margin:12px 0 16px}
 .challenge-examples .suggestion{flex:1 1 44%;min-height:42px}
+
+.legend-dot.skipped{background:#687477}.legend-dot.paused{background:transparent;border:1px dashed #9aa8a6}.legend-dot.rest{background:#394446}
