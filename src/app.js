@@ -6,23 +6,46 @@ function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0
 function fromKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d,12)}
 function shift(k,n){const d=fromKey(k);d.setDate(d.getDate()+n);return dateKey(d)}
 function monthKey(k){return k.slice(0,7)}
-const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=5;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today());
+const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=6;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today());
 const app=document.querySelector("#app");let detailsOpen={metrics:false,reflection:false};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},threshold:70}}
 function isRecord(value){return !!value&&typeof value==="object"&&!Array.isArray(value)}
-function addHabitSchedule(habit){if(!isRecord(habit))return habit;if(!isRecord(habit.schedule))habit.schedule={type:"daily",weekdays:[],timesPerWeek:null};return habit}
+function isValidDateKey(value){
+ if(typeof value!=="string")return false;
+ const parts=value.split("-");if(parts.length!==3||parts.some(part=>!/^\d+$/.test(part)))return false;
+ const [year,month,day]=parts.map(Number),date=new Date(Date.UTC(year,month-1,day));
+ return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day;
+}
+function normaliseSchedule(source){
+ const value=isRecord(source)?source:{},rawType=String(value.type||"daily"),type=["daily","weekdays","weekly"].includes(rawType)?rawType:"daily";
+ const weekdays=Array.isArray(value.weekdays)?Array.from(new Set(value.weekdays.map(Number).filter(day=>Number.isInteger(day)&&day>=1&&day<=7))).sort((a,b)=>a-b):[];
+ return{type,weekdays:type==="weekdays"?(weekdays.length?weekdays:[1,2,3,4,5]):[],timesPerWeek:type==="weekly"?Math.max(1,Math.min(7,Math.round(Number(value.timesPerWeek)||3))):null};
+}
+function normaliseHabit(habit,index=0){
+ const source=isRecord(habit)?habit:{},archived=source.status==="archived"||source.archived===true;
+ return{...source,id:String(source.id||("legacy-habit-"+(index+1))),name:String(source.name||"Привычка без названия"),icon:String(source.icon||"•"),description:String(source.description||""),active:source.active!==false&&!archived,status:archived?"archived":"active",schedule:normaliseSchedule(source.schedule),startDate:isValidDateKey(source.startDate)?source.startDate:today(),createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,archivedAt:source.archivedAt||null};
+}
+function addHabitSchedule(habit){if(!isRecord(habit))return habit;Object.assign(habit,normaliseHabit(habit));return habit}
+function syncHabitMaster(habit,remove=false){
+ if(!isRecord(habit))return;
+ if(!Array.isArray(db.habits))db.habits=[];
+ const index=db.habits.findIndex(item=>item.id===habit.id);
+ if(remove){if(index>=0)db.habits[index]={...db.habits[index],active:false,status:"archived",archivedAt:new Date().toISOString()};return}
+ const next=normaliseHabit({...habit,active:habit.active!==false,status:habit.active===false?"archived":"active"});
+ if(index>=0)db.habits[index]={...db.habits[index],...next};else db.habits.push(next);
+}
 function normaliseChallenge(challenge,index=0){
  const source=isRecord(challenge)?challenge:{},rawRecords=isRecord(source.records)?source.records:isRecord(source.days)?source.days:{},records={};
  for(const [date,value] of Object.entries(rawRecords)){
   if(!isRecord(value))continue;
-  const oldStatus=value.status||"pending",status=oldStatus==="passed"?"done":oldStatus==="violation"?"missed":oldStatus;
+  const oldStatus=value.status||"pending",status=["passed","success"].includes(oldStatus)?"done":["violation","failed"].includes(oldStatus)?"missed":["done","missed","skipped","pending"].includes(oldStatus)?oldStatus:"pending";
   records[date]={...value,status,note:String(value.note??value.description??""),updatedAt:value.updatedAt||null};
   delete records[date].description;
  }
- const status=source.status==="archived"?"archived":source.status==="paused"?"paused":source.status==="completed"?"completed":source.status==="scheduled"?"scheduled":"active";
- const startDate=/^\d{4}-\d{2}-\d{2}$/.test(String(source.startDate||""))?source.startDate:today();
- return{id:String(source.id||("challenge-"+startDate+"-"+index)),name:String(source.name||source.title||"Мой челлендж"),title:String(source.title||source.name||"Мой челлендж"),icon:String(source.icon||""),color:String(source.color||"teal"),startDate,durationDays:Math.max(1,Math.min(3650,Number(source.durationDays)||30)),schedule:isRecord(source.schedule)?source.schedule:{type:"daily",weekdays:[],timesPerWeek:null},linkedHabitId:source.linkedHabitId||null,status,records,createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,archivedAt:source.archivedAt||null};
+ const status=["archived","paused","completed","scheduled"].includes(source.status)?source.status:"active",startDate=isValidDateKey(source.startDate)?source.startDate:today();
+ const pausePeriods=Array.isArray(source.pausePeriods)?source.pausePeriods.filter(period=>isRecord(period)&&isValidDateKey(period.startDate)).map(period=>({startDate:period.startDate,endDate:isValidDateKey(period.endDate)?period.endDate:null})):[];
+ return{id:String(source.id||("challenge-"+startDate+"-"+index)),name:String(source.name||source.title||"Мой челлендж"),title:String(source.title||source.name||"Мой челлендж"),icon:String(source.icon||""),color:String(source.color||"teal"),description:String(source.description||source.rules||""),startDate,durationDays:Math.max(1,Math.min(3650,Number(source.durationDays)||30)),schedule:normaliseSchedule(source.schedule),linkedHabitId:source.linkedHabitId?String(source.linkedHabitId):null,status,records,pausePeriods,createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,archivedAt:source.archivedAt||null};
 }
 function migrateChallengeAndHabitData(data){
  if(!isRecord(data.days))data.days={};
@@ -32,15 +55,25 @@ function migrateChallengeAndHabitData(data){
  if(isRecord(data.challenge)){
   const legacy=normaliseChallenge(data.challenge,challengeSources.length);
   if(!challengeSources.some(item=>String(item?.id||"")===legacy.id)){
-   const isEmptyAutoCreatedChallenge=legacy.id==="challenge-30-days"&&Object.keys(legacy.records).length===0;
-   if(!isEmptyAutoCreatedChallenge)challengeSources.push(legacy);
+   const empty=legacy.id==="challenge-30-days"&&Object.keys(legacy.records).length===0;
+   if(!empty)challengeSources.push(legacy);
   }
  }
  const seen=new Set();
- data.challenges=challengeSources.map((item,index)=>normaliseChallenge(item,index)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true;});
+ data.challenges=challengeSources.map((item,index)=>normaliseChallenge(item,index)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true});
  delete data.challenge;
  if(!isRecord(data.habitEntries))data.habitEntries={};
- for(const habit of data.habits)addHabitSchedule(habit);
+ const candidates=[...data.habits];
+ for(const template of data.templates)if(Array.isArray(template?.habitDefinitions))candidates.push(...template.habitDefinitions);
+ if(isRecord(data.template)&&Array.isArray(data.template.habitDefinitions))candidates.push(...data.template.habitDefinitions);
+ for(const day of Object.values(data.days))if(isRecord(day)&&Array.isArray(day.habitDefinitions))candidates.push(...day.habitDefinitions);
+ const byId=new Map();let generated=0;
+ for(const item of candidates){
+  if(!isRecord(item))continue;
+  const id=String(item.id||"").trim()||"legacy-habit-"+(++generated),normal=normaliseHabit({...item,id},byId.size),existing=byId.get(id);
+  byId.set(id,existing?{...normal,...existing,schedule:normaliseSchedule(existing.schedule||normal.schedule)}:normal);
+ }
+ data.habits=Array.from(byId.values());
  for(const template of data.templates)if(Array.isArray(template?.habitDefinitions))for(const habit of template.habitDefinitions)addHabitSchedule(habit);
  if(isRecord(data.template)&&Array.isArray(data.template.habitDefinitions))for(const habit of data.template.habitDefinitions)addHabitSchedule(habit);
  for(const [date,day] of Object.entries(data.days)){
@@ -48,16 +81,30 @@ function migrateChallengeAndHabitData(data){
   if(!isRecord(day.habitChecks))day.habitChecks={};
   if(Array.isArray(day.habitDefinitions))for(const habit of day.habitDefinitions)addHabitSchedule(habit);
   const entries=isRecord(data.habitEntries[date])?data.habitEntries[date]:(data.habitEntries[date]={});
+  for(const [habitId,entry] of Object.entries(entries)){
+   if(!isRecord(entry)){delete entries[habitId];continue}
+   const status=["done","missed","skipped"].includes(entry.status)?entry.status:"pending";
+   if(status==="pending"){delete entries[habitId];continue}
+   entries[habitId]={...entry,status,note:String(entry.note||""),updatedAt:entry.updatedAt||null};
+  }
   for(const [habitId,checked] of Object.entries(day.habitChecks))if(checked===true&&!isRecord(entries[habitId]))entries[habitId]={status:"done",note:"",updatedAt:day.completedAt||day.createdAt||null};
+  for(const [habitId,entry] of Object.entries(entries)){if(entry.status==="done")day.habitChecks[habitId]=true;else delete day.habitChecks[habitId]}
+  if(!Object.keys(entries).length)delete data.habitEntries[date];
  }
  return data;
+}
+function migrateHabitChallengeSchema(data){
+ migrateChallengeAndHabitData(data);
+ for(const habit of data.habits||[])addHabitSchedule(habit);
+ for(const challenge of data.challenges||[])challenge.schedule=normaliseSchedule(challenge.schedule);
 }
 const DATA_MIGRATIONS={
  1(data){if(!isRecord(data.days))data.days={};if(!Array.isArray(data.habits))data.habits=[];},
  2(data){if(typeof data.habitsEnabled!=="boolean")data.habitsEnabled=(data.habits||[]).length>0||Object.values(data.days||{}).some(day=>(day?.habitDefinitions||[]).length>0)||(data.template?.habitDefinitions||[]).length>0||(data.templates||[]).some(template=>(template?.habitDefinitions||[]).length>0);},
  3(data){if(!Number.isFinite(Number(data.threshold)))data.threshold=70;},
  4(data){if(data.templates!==undefined&&!Array.isArray(data.templates))data.templates=[];},
- 5(data){migrateChallengeAndHabitData(data);}
+ 5(data){migrateChallengeAndHabitData(data);},
+ 6(data){migrateHabitChallengeSchema(data);}
 };
 function migrateData(source){
  const data=isRecord(source)?JSON.parse(JSON.stringify(source)):emptyDB();
@@ -85,9 +132,12 @@ let saveQueue=Promise.resolve();function save(silent=false){db.schemaVersion=CUR
 function ensureTemplate(){if(typeof db.habitsEnabled!=="boolean"){const hasHabits=(db.habits||[]).length>0||Object.values(db.days||{}).some(d=>(d.habitDefinitions||[]).length>0)||Array.isArray(db.templates)&&db.templates.some(t=>(t.habitDefinitions||[]).length>0);db.habitsEnabled=hasHabits}if(!Array.isArray(db.templates)||!db.templates.length){if(!db.template||!Array.isArray(db.template.sections)){db.template={name:"Основной шаблон",sections:SECTION_SEED.map(s=>({id:s.id,name:s.name,icon:s.icon,tasks:s.tasks.map((name,i)=>({id:s.id+"-t"+i,name,description:"",weight:1}))})),habitDefinitions:(db.habits||[]).map(h=>({...h}))}}db.templates=[{...db.template,id:db.template.id||"template-main",archived:false}];db.activeTemplateId=db.templates[0].id}if(!db.primaryTemplateId||!db.templates.some(t=>t.id===db.primaryTemplateId&&!t.archived))db.primaryTemplateId=db.activeTemplateId;let active=db.templates.find(t=>t.id===db.activeTemplateId&&!t.archived);if(!active){active=db.templates.find(t=>!t.archived)||db.templates[0];db.activeTemplateId=active.id}if(!Array.isArray(active.habitDefinitions))active.habitDefinitions=(db.habits||[]).map(h=>({...h}));db.template=active;for(const t of db.templates)if(!Array.isArray(t.habitDefinitions))t.habitDefinitions=(db.habits||[]).map(h=>({...h}));for(const d of Object.values(db.days||{})){if(!Array.isArray(d.habitDefinitions))d.habitDefinitions=(db.habits||[]).map(h=>({...h}))}db.schemaVersion=CURRENT_SCHEMA_VERSION} function templateStateSnapshot(){return JSON.stringify({templates:db.templates,activeTemplateId:db.activeTemplateId,primaryTemplateId:db.primaryTemplateId,template:db.template,habits:db.habits,habitsEnabled:db.habitsEnabled})}
 function restoreTemplateState(snapshot){const old=JSON.parse(snapshot);db.templates=old.templates;db.activeTemplateId=old.activeTemplateId;db.primaryTemplateId=old.primaryTemplateId;db.template=old.template;db.habits=old.habits;db.habitsEnabled=old.habitsEnabled;ensureTemplate()}
 async function persistTemplateState(snapshot,message="Не удалось сохранить шаблон. Изменения отменены."){try{ensureTemplate();await save(true);renderSettings();return true}catch(error){restoreTemplateState(snapshot);renderSettings();alert(message);return false}}
-function createDay(k){ensureTemplate();const template=db.templates.find(t=>t.id===db.primaryTemplateId&&!t.archived)||db.template;return{date:k,sections:template.sections.map(s=>({...s,tasks:s.tasks.map(t=>({...t,id:crypto.randomUUID(),done:false,status:"pending"}))})),habitDefinitions:template.habitDefinitions.filter(h=>h.active!==false).map(h=>JSON.parse(JSON.stringify(h))),habitChecks:{},metrics:{},reflection:{},createdAt:new Date().toISOString()}}
+function createDay(k){ensureTemplate();const template=db.templates.find(t=>t.id===db.primaryTemplateId&&!t.archived)||db.template;return{date:k,sections:template.sections.map(s=>({...s,tasks:s.tasks.map(t=>({...t,id:crypto.randomUUID(),done:false,status:"pending"}))})),habitDefinitions:(db.habits||[]).filter(h=>h.active!==false&&h.status!=="archived").map(h=>JSON.parse(JSON.stringify(h))),habitChecks:{},metrics:{},reflection:{},createdAt:new Date().toISOString()}}
 function getDay(k=selectedDate,create=false){if(!db.days[k]&&create){db.days[k]=createDay(k);save()}return db.days[k]||null}
-function syncHabitRecord(day,id,checked){const date=day?.date||selectedDate;if(!isRecord(db.habitEntries))db.habitEntries={};if(!isRecord(db.habitEntries[date]))db.habitEntries[date]={};if(checked)db.habitEntries[date][id]={status:"done",note:"",updatedAt:new Date().toISOString()};else delete db.habitEntries[date][id];if(!Object.keys(db.habitEntries[date]).length)delete db.habitEntries[date];}
+function getHabitEntry(date,id){const entry=db.habitEntries?.[date]?.[id];if(isRecord(entry)&&["done","missed","skipped"].includes(entry.status))return entry;if(db.days?.[date]?.habitChecks?.[id])return{status:"done",note:"",updatedAt:null};return{status:"pending",note:"",updatedAt:null}}
+function setHabitEntry(date,id,status,note=""){if(!isRecord(db.habitEntries))db.habitEntries={};if(!isRecord(db.habitEntries[date]))db.habitEntries[date]={};if(!["done","missed","skipped"].includes(status))delete db.habitEntries[date][id];else db.habitEntries[date][id]={status,note:String(note||""),updatedAt:new Date().toISOString()};if(!Object.keys(db.habitEntries[date]).length)delete db.habitEntries[date];const day=db.days?.[date];if(day){if(!isRecord(day.habitChecks))day.habitChecks={};if(status==="done")day.habitChecks[id]=true;else delete day.habitChecks[id]}}
+function scheduleAppliesOnDate(schedule,date){const value=normaliseSchedule(schedule);if(value.type==="daily"||value.type==="weekly")return true;const weekday=fromKey(date).getDay()||7;return value.weekdays.includes(weekday)}
+function syncHabitRecord(day,id,checked){setHabitEntry(day?.date||selectedDate,id,checked?"done":"pending","")}
 function taskStats(tasks){
  const source=Array.isArray(tasks)?tasks:[],eligible=source.filter(task=>task.status!=="na");
  const totalPoints=eligible.reduce((sum,task)=>sum+(Number(task.weight)||1),0);
@@ -97,12 +147,12 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button data-screen="challenge"><span>◷</span>Челлендж</button><button data-screen="analytics"><span>▥</span>Аналитика</button><button data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.31</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.32</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge")return renderChallenge();renderDay()}
 function ensureChallenge(){if(!Array.isArray(db.challenges))db.challenges=[];return db.challenges.find(item=>item.status!=="archived")||db.challenges[0]||null}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
 function challengeDayNumber(ch){const a=ch.startDate.split('-').map(Number),b=today().split('-').map(Number),start=Date.UTC(a[0],a[1]-1,a[2]),now=Date.UTC(b[0],b[1]-1,b[2]);return Math.floor((now-start)/86400000)+1}
-function challengeRule(day){return (day<=7?"Игровой клуб разрешён в первые 7 дней.":"Игровой клуб запрещён.")+" Развлекательный контент не смотрим. Если случайно увидел — закрыть и продолжить, это не нарушение. WhatsApp — только необходимые сообщения."}
+function challengeDescription(ch){return String(ch?.description||"").trim()}
 function challengeStatusLabel(status){return status==="done"||status==="passed"?"Выполнено":status==="missed"||status==="violation"?"Нарушение":status==="skipped"?"Пропущено":"Не отмечено"}
 function challengeDayTile(ch,index){
  const day=index+1,date=shift(ch.startDate,index),record=challengeRecords(ch)[date],status=record?.status||"pending",future=date>today(),current=date===today(),passed=status==="done"||status==="passed",missed=status==="missed"||status==="violation";
@@ -110,7 +160,7 @@ function challengeDayTile(ch,index){
 }
 function openChallengeDay(ch,date,day){
  const records=challengeRecords(ch),record=records[date]||{},status=record.status||"pending",archived=ch.status==="archived",note=record.note??record.description??"",duration=Number(ch.durationDays)||30;
- const el=modal('<div class="challenge-modal-kicker">ДЕНЬ '+day+' ИЗ '+duration+'</div><h2>'+fmt(date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="challenge-rule"><strong>Правила этого дня</strong><p>'+esc(challengeRule(day))+'</p></div><div class="field"><label>Результат дня</label>'+(archived?'<div class="challenge-readonly-status">'+challengeStatusLabel(status)+'</div>':'<select id="challenge-day-status"><option value="pending" '+(status==="pending"?"selected":"")+'>Ещё не отмечен</option><option value="done" '+(status==="done"||status==="passed"?"selected":"")+'>Выполнено</option><option value="missed" '+(status==="missed"||status==="violation"?"selected":"")+'>Нарушение</option><option value="skipped" '+(status==="skipped"?"selected":"")+'>Пропущено</option></select>')+'</div><div class="field"><label>Описание / комментарий к дню</label><textarea id="challenge-day-note" rows="4" maxlength="1200" '+(archived?"readonly":"")+' placeholder="Что произошло, как прошёл день, важные мысли...">'+esc(note)+'</textarea></div>'+(archived?'<button class="secondary full" data-close-challenge-day>Закрыть</button>':'<button class="primary" id="challenge-day-save">Сохранить изменения</button><button class="secondary" id="challenge-day-clear">Снять отметку</button><button class="secondary" data-close-challenge-day>Закрыть без изменений</button>'));
+ const el=modal('<div class="challenge-modal-kicker">ДЕНЬ '+day+' ИЗ '+duration+'</div><h2>'+fmt(date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="challenge-rule"><strong>Описание челленджа</strong><p>'+esc(challengeDescription(ch)||"Правила для этого челленджа пока не заданы.")+'</p></div><div class="field"><label>Результат дня</label>'+(archived?'<div class="challenge-readonly-status">'+challengeStatusLabel(status)+'</div>':'<select id="challenge-day-status"><option value="pending" '+(status==="pending"?"selected":"")+'>Ещё не отмечен</option><option value="done" '+(status==="done"||status==="passed"?"selected":"")+'>Выполнено</option><option value="missed" '+(status==="missed"||status==="violation"?"selected":"")+'>Нарушение</option><option value="skipped" '+(status==="skipped"?"selected":"")+'>Пропущено</option></select>')+'</div><div class="field"><label>Описание / комментарий к дню</label><textarea id="challenge-day-note" rows="4" maxlength="1200" '+(archived?"readonly":"")+' placeholder="Что произошло, как прошёл день, важные мысли...">'+esc(note)+'</textarea></div>'+(archived?'<button class="secondary full" data-close-challenge-day>Закрыть</button>':'<button class="primary" id="challenge-day-save">Сохранить изменения</button><button class="secondary" id="challenge-day-clear">Снять отметку</button><button class="secondary" data-close-challenge-day>Закрыть без изменений</button>'));
  el.querySelector("[data-close-challenge-day]").onclick=()=>el.remove();
  if(!archived){
   el.querySelector("#challenge-day-save").onclick=()=>{const nextStatus=el.querySelector("#challenge-day-status").value,description=el.querySelector("#challenge-day-note").value.trim();if(nextStatus==="pending"&&!description)delete records[date];else records[date]={...record,status:nextStatus,note:description,updatedAt:new Date().toISOString()};save();el.remove();renderChallenge()};
@@ -127,7 +177,7 @@ function renderChallenge(){
  const passed=Object.values(records).filter(x=>x.status==="done"||x.status==="passed").length,violations=Object.values(records).filter(x=>x.status==="missed"||x.status==="violation").length,skipped=Object.values(records).filter(x=>x.status==="skipped").length,marked=passed+violations+skipped,remaining=Math.max(0,duration-marked),finished=n>duration,archived=ch.status==="archived";
  const tiles=Array.from({length:duration},(_,i)=>challengeDayTile(ch,i)).join(""),todayDate=n>=1&&n<=duration?shift(ch.startDate,n-1):null;
  let body='<section class="panel challenge-overview"><div class="challenge-overview-top"><div><div class="challenge-day">'+duration+'-ДНЕВНЫЙ ЧЕЛЛЕНДЖ</div><h2>'+esc(ch.name||ch.title||"Мой челлендж")+'</h2><p class="subtle">'+(archived?"Челлендж находится в архиве.":finished?"Все дни челленджа уже позади. Открой любой день, чтобы посмотреть запись.":"Отмечай каждый день честно. Историю можно исправлять.")+'</p></div><div class="challenge-count"><strong>'+passed+'</strong><span>/ '+duration+'</span></div></div><div class="challenge-progress"><div class="challenge-progress-track"><div style="width:'+(passed/duration*100)+'%"></div></div><div class="challenge-progress-caption"><span>Выполнено '+passed+'</span><span>Нарушений '+violations+'</span></div></div><div class="challenge-grid">'+tiles+'</div><div class="challenge-legend"><span><i class="legend-dot passed"></i> Выполнено</span><span><i class="legend-dot violation"></i> Нарушение</span><span><i class="legend-dot pending"></i> Не отмечено</span><span><i class="legend-dot future"></i> Будущий день</span></div></section>';
- if(todayDate)body+='<section class="panel challenge-today"><div class="challenge-day">СЕГОДНЯ · ДЕНЬ '+n+'</div><h2>Правила на сегодня</h2><p>'+esc(challengeRule(n))+'</p><button class="secondary full" data-open-today="'+todayDate+'">Открыть запись за сегодня</button></section>';
+ if(todayDate)body+='<section class="panel challenge-today"><div class="challenge-day">СЕГОДНЯ · ДЕНЬ '+n+'</div><h2>Описание челленджа</h2><p>'+esc(challengeDescription(ch)||"Правила для этого челленджа пока не заданы.")+'</p><button class="secondary full" data-open-today="'+todayDate+'">Открыть запись за сегодня</button></section>';
  body+='<section class="panel"><h2>Сводка</h2><div class="stat-grid"><div><strong>'+passed+'</strong><span>соблюдённых дней</span></div><div><strong>'+violations+'</strong><span>нарушений</span></div><div><strong>'+skipped+'</strong><span>пропущено</span></div><div><strong>'+remaining+'</strong><span>ещё не отмечено</span></div></div></section>';
  if(archived)body+='<section class="panel"><button class="primary full" data-challenge-unarchive>Вернуть в активные</button></section>';
  else body+='<button class="secondary full" data-challenge-report>Итоговый отчёт</button><button class="secondary full" data-challenge-archive>Архивировать челлендж</button><button class="secondary full" data-challenge-delete>Удалить челлендж</button>';
@@ -382,7 +432,7 @@ function saveDayAsTemplate(day){
 }
 function habitSuggestionMarkup(){return '<details class="suggestions"><summary>Примеры привычек</summary><div class="suggestion-list">'+HABIT_RECOMMENDATIONS.map(h=>'<button type="button" class="mini suggestion" data-habit-suggestion="'+esc(h.name)+'" data-habit-icon="'+esc(h.icon)+'">'+esc(h.icon)+' '+esc(h.name)+'</button>').join('')+'</div></details>'}
 function bindHabitSuggestions(el,nameSelector,iconSelector){el.querySelectorAll('[data-habit-suggestion]').forEach(b=>b.onclick=()=>{el.querySelector(nameSelector).value=b.dataset.habitSuggestion;el.querySelector(iconSelector).value=b.dataset.habitIcon})}
-function syncPrimaryHabit(h,remove=false){if(selectedDate!==today())return;const primary=db.templates?.find(t=>t.id===db.primaryTemplateId&&!t.archived);if(!primary)return;primary.habitDefinitions=Array.isArray(primary.habitDefinitions)?primary.habitDefinitions:[];const i=primary.habitDefinitions.findIndex(x=>x.id===h.id);if(remove){if(i>=0)primary.habitDefinitions.splice(i,1)}else if(i>=0)primary.habitDefinitions[i]={...h};else primary.habitDefinitions.push({...h});if(db.primaryTemplateId===db.activeTemplateId)db.template=primary;db.habits=primary.habitDefinitions.map(x=>({...x}))}
+function syncPrimaryHabit(h,remove=false){if(selectedDate!==today())return;const primary=db.templates?.find(t=>t.id===db.primaryTemplateId&&!t.archived);if(!primary)return;primary.habitDefinitions=Array.isArray(primary.habitDefinitions)?primary.habitDefinitions:[];const i=primary.habitDefinitions.findIndex(x=>x.id===h.id);if(remove){if(i>=0)primary.habitDefinitions.splice(i,1);syncHabitMaster(h,true)}else{if(i>=0)primary.habitDefinitions[i]={...h};else primary.habitDefinitions.push({...h});syncHabitMaster(h)}if(db.primaryTemplateId===db.activeTemplateId)db.template=primary}
 function editDayHabit(id){const d=getDay(),list=d.habitDefinitions||(d.habitDefinitions=[]),h=list.find(x=>x.id===id);const el=modal('<h2>'+(h?'Редактировать привычку':'Новая привычка')+'</h2><div class="field"><label>Название</label><input id="day-habit-name" maxlength="80" value="'+esc(h?.name||'')+'"></div><div class="field"><label>Значок</label><input id="day-habit-icon" maxlength="6" value="'+esc(h?.icon||'•')+'"></div><div class="field"><label>Описание</label><textarea id="day-habit-description" rows="2">'+esc(h?.description||'')+'</textarea></div>'+(h?'<label class="template-primary-choice"><input id="day-habit-active" type="checkbox" '+(h.active===false?'':'checked')+'> Показывать эту привычку</label>':habitSuggestionMarkup())+'<button class="primary" id="day-habit-save">Сохранить</button>'+(h?'<button class="secondary" id="day-habit-delete">Удалить привычку из этого дня</button>':''));if(!h)bindHabitSuggestions(el,'#day-habit-name','#day-habit-icon');el.querySelector('#day-habit-save').onclick=()=>{const name=el.querySelector('#day-habit-name').value.trim();if(!name)return;const icon=el.querySelector('#day-habit-icon').value.trim()||'•',description=el.querySelector('#day-habit-description').value.trim();if(h){h.name=name;h.icon=icon;h.description=description;if(el.querySelector('#day-habit-active'))h.active=el.querySelector('#day-habit-active').checked;syncPrimaryHabit(h)}else{const next={id:crypto.randomUUID(),name,icon,description,active:true,schedule:{type:"daily",weekdays:[],timesPerWeek:null}};d.habitDefinitions.push(next);syncPrimaryHabit(next)}save();el.remove();render()};el.querySelector('#day-habit-delete')?.addEventListener('click',()=>{if(!confirm('Удалить привычку из этого дня и будущего основного шаблона? Прошлые дни останутся без изменений.'))return;d.habitDefinitions=d.habitDefinitions.filter(x=>x.id!==id);delete d.habitChecks[id];syncPrimaryHabit(h,true);save();el.remove();render()})}
 function editDaySection(id){const d=getDay(),s=d?.sections.find(x=>x.id===id);if(!s)return;const el=modal('<h2>Раздел дня</h2><div class="field"><label>Название</label><input id="esn" maxlength="60" value="'+esc(s.name)+'"></div><div class="field"><label>Значок</label><input id="esi" maxlength="6" value="'+esc(s.icon)+'"></div><button class="primary" id="ess">Сохранить</button>');el.querySelector('#ess').onclick=()=>{const name=el.querySelector('#esn').value.trim();if(!name)return;s.name=name;s.icon=el.querySelector('#esi').value.trim()||'•';el.remove();save();render()}}
 function installLongPress(){
@@ -456,12 +506,12 @@ function editTemplateHabit(id){
   if(!name){error.textContent="Название привычки не может быть пустым.";error.hidden=false;el.querySelector('#hn').focus();return}
   const snapshot=templateStateSnapshot(),data={name,icon:el.querySelector('#hi').value.trim()||'•',description:el.querySelector('#hdsc').value.trim(),active:el.querySelector('#ha')?el.querySelector('#ha').checked:true};
   if(h)Object.assign(h,data);else db.template.habitDefinitions.push({id:crypto.randomUUID(),...data,schedule:{type:"daily",weekdays:[],timesPerWeek:null}});
-  db.habits=db.template.habitDefinitions.map(item=>({...item}));saveButton.disabled=true;if(deleteButton)deleteButton.disabled=true;el.remove();
+  syncHabitMaster(h);saveButton.disabled=true;if(deleteButton)deleteButton.disabled=true;el.remove();
   await persistTemplateState(snapshot,"Не удалось сохранить привычку. Изменения отменены.");
  };
  if(deleteButton)deleteButton.onclick=async()=>{
   if(!confirm('Удалить привычку из выбранного шаблона? Уже созданные дни не изменятся.'))return;
-  const snapshot=templateStateSnapshot();db.template.habitDefinitions=db.template.habitDefinitions.filter(item=>item.id!==id);db.habits=db.template.habitDefinitions.map(item=>({...item}));
+  const snapshot=templateStateSnapshot();db.template.habitDefinitions=db.template.habitDefinitions.filter(item=>item.id!==id);syncHabitMaster(h,true);
   saveButton.disabled=true;deleteButton.disabled=true;el.remove();
   await persistTemplateState(snapshot,"Не удалось удалить привычку. Изменения отменены.");
  };
