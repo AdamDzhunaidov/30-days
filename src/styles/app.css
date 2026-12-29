@@ -126,3 +126,18 @@
 .challenge-actions button:first-child{margin-top:0}
 .challenge-schedule-note{margin-top:7px}
 @media(max-width:380px){.challenge-card{padding:11px}.challenge-card-icon{width:37px;height:37px}.challenge-card-progress strong{font-size:16px}}
+
+
+/* Challenge period analytics and analytics navigation — v0.35 */
+.analytics-challenge-row{display:flex;align-items:center;gap:10px;width:100%;padding:11px 0;border:0;border-top:1px solid var(--line);background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.analytics-challenge-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.challenge-manager-icon{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:var(--panel2);font-size:18px}
+.challenge-manager-copy{display:grid;gap:3px;flex:1;min-width:0}
+.challenge-manager-copy strong{font-size:13px;overflow-wrap:anywhere}
+.challenge-manager-copy small{font-size:11px;color:var(--muted)}
+.analytics-challenge-row>strong{font-size:13px;color:var(--accent);white-space:nowrap}
+.analytics-challenge-row>small{font-size:10px;color:var(--muted);white-space:nowrap}
+.challenge-period-grid{margin:14px 0 0}
+.challenge-period-grid .habit-stat strong{font-size:22px}
+.challenge-examples{margin:12px 0 16px}
+.challenge-examples .suggestion{flex:1 1 44%;min-height:42px}
