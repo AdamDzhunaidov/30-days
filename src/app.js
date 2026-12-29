@@ -170,6 +170,54 @@ function templateRefresh(){save();renderSettings()}
 function editTemplateSection(id){const s=db.template.sections.find(x=>x.id===id);const el=modal('<h2>Раздел шаблона</h2><div class="field"><label>Название</label><input id="sn" value="'+esc(s.name)+'"></div><div class="field"><label>Значок</label><input id="si" maxlength="6" value="'+esc(s.icon)+'"></div><button class="primary" id="ss">Сохранить</button><button class="secondary" id="sd">Удалить раздел</button>');el.querySelector('#ss').onclick=()=>{const n=el.querySelector('#sn').value.trim();if(!n)return;s.name=n;s.icon=el.querySelector('#si').value.trim()||'•';el.remove();templateRefresh()};el.querySelector('#sd').onclick=()=>{if(!confirm('Удалить раздел из будущих дней?'))return;db.template.sections=db.template.sections.filter(x=>x.id!==id);el.remove();templateRefresh()}}
 function editTemplateTask(sid,id){const s=db.template.sections.find(x=>x.id===sid),t=s.tasks.find(x=>x.id===id);const el=modal('<h2>Задача шаблона</h2>'+taskNameMarkup("tn","ticon","ttime",t?.name||"",t?.icon||"",t?.time||"")+'<div class="field"><label>Описание</label><textarea id="td">'+esc(t?.description||'')+'</textarea></div><div class="field"><label>Важность</label><select id="tw"><option value="1">Обычная</option><option value="2">Важная</option><option value="3">Приоритетная</option></select></div><button class="primary" id="ts">Сохранить</button>'+(t?'<button class="secondary" id="tx">Удалить</button>':''));bindTimePicker(el,"ttime");el.querySelector("#tw").value=String(t?.weight||1);el.querySelector("#ts").onclick=()=>{const n=el.querySelector("#tn").value.trim();if(!n)return;const icon=el.querySelector("#ticon").value.trim(),time=el.querySelector("#ttime").value,description=el.querySelector("#td").value.trim(),weight=Number(el.querySelector("#tw").value);if(t){t.name=n;t.icon=icon;t.time=time;t.description=description;t.weight=weight}else s.tasks.push({id:crypto.randomUUID(),name:n,icon,time,description,weight});el.remove();templateRefresh()};el.querySelector("#tx")?.addEventListener("click",()=>{s.tasks=s.tasks.filter(x=>x.id!==id);el.remove();templateRefresh()})}
 function editTemplateHabit(id){const h=db.template.habitDefinitions.find(x=>x.id===id);const el=modal('<h2>'+(h?'Редактировать привычку':'Новая привычка')+'</h2><div class="field"><label>Название</label><input id="hn" value="'+esc(h?.name||'')+'"></div><div class="field"><label>Значок</label><input id="hi" maxlength="6" value="'+esc(h?.icon||'•')+'"></div><div class="field"><label>Описание</label><textarea id="hdsc" rows="2">'+esc(h?.description||'')+'</textarea></div>'+(h?'<label class="template-primary-choice"><input id="ha" type="checkbox" '+(h.active===false?'':'checked')+'> Активна в будущих днях</label>':habitSuggestionMarkup())+'<button class="primary" id="hs">Сохранить</button>'+(h?'<button class="secondary" id="hdel">Удалить</button>':''));if(!h)bindHabitSuggestions(el,'#hn','#hi');el.querySelector('#hs').onclick=()=>{const n=el.querySelector('#hn').value.trim();if(!n)return;const data={name:n,icon:el.querySelector('#hi').value.trim()||'•',description:el.querySelector('#hdsc').value.trim(),active:el.querySelector('#ha')?el.querySelector('#ha').checked:true};if(h)Object.assign(h,data);else db.template.habitDefinitions.push({id:crypto.randomUUID(),...data});db.habits=db.template.habitDefinitions.map(x=>({...x}));el.remove();templateRefresh()};el.querySelector('#hdel')?.addEventListener('click',()=>{if(!confirm('Удалить привычку из выбранного шаблона? Уже созданные дни не изменятся.'))return;db.template.habitDefinitions=db.template.habitDefinitions.filter(x=>x.id!==id);db.habits=db.template.habitDefinitions.map(x=>({...x}));el.remove();templateRefresh()})}
+async function hashBackupData(data){
+ if(!globalThis.crypto?.subtle)throw new Error("В этом браузере недоступна проверка целостности резервной копии.");
+ const bytes=new TextEncoder().encode(JSON.stringify(data)),digest=await crypto.subtle.digest("SHA-256",bytes);
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function exportBackup(){
+ try{
+  await saveQueue;
+  const data=JSON.parse(JSON.stringify(db)),payload={app:"30 DAYS",backupVersion:2,checksumAlgorithm:"SHA-256",checksum:await hashBackupData(data),createdAt:new Date().toISOString(),data};
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download="30-days-backup-"+today()+".json";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(error){alert("Не удалось создать резервную копию: "+error.message)}
+}
+async function validateBackup(raw){
+ if(!isRecord(raw))throw new Error("Файл не является резервной копией 30 DAYS.");
+ if(raw.app&&raw.app!=="30 DAYS")throw new Error("Эта резервная копия создана другим приложением.");
+ const version=raw.backupVersion===undefined?null:Number(raw.backupVersion);
+ if(version!==null&&![1,2].includes(version))throw new Error("Версия резервной копии не поддерживается.");
+ const data=raw.data===undefined?raw:raw.data;
+ if(!isRecord(data)||!isRecord(data.days))throw new Error("В резервной копии отсутствует корректный список дней.");
+ if(data.habits!==undefined&&!Array.isArray(data.habits))throw new Error("Список привычек повреждён.");
+ if(data.templates!==undefined&&!Array.isArray(data.templates))throw new Error("Список шаблонов повреждён.");
+ if(data.challenges!==undefined&&!Array.isArray(data.challenges))throw new Error("Список челленджей повреждён.");
+ if(data.challenge!==undefined&&!isRecord(data.challenge))throw new Error("Старая запись челленджа повреждена.");
+ const templates=data.templates||[data.template].filter(Boolean);
+ for(const template of templates){
+  if(!isRecord(template)||!Array.isArray(template.sections))throw new Error("Один из шаблонов повреждён.");
+  for(const section of template.sections)if(!isRecord(section)||typeof section.name!=="string"||!Array.isArray(section.tasks)||section.tasks.some(task=>!isRecord(task)||typeof task.name!=="string"))throw new Error("В шаблоне обнаружена повреждённая задача или раздел.");
+  if(template.habitDefinitions!==undefined&&!Array.isArray(template.habitDefinitions))throw new Error("Список привычек в шаблоне повреждён.");
+ }
+ if((data.habits||[]).some(habit=>!isRecord(habit)||typeof habit.name!=="string"))throw new Error("Список привычек повреждён.");
+ for(const [date,day] of Object.entries(data.days)){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!isRecord(day))throw new Error("В резервной копии обнаружена некорректная дата.");
+  const [year,month,dayNumber]=date.split("-").map(Number),checkDate=new Date(Date.UTC(year,month-1,dayNumber));
+  if(checkDate.getUTCFullYear()!==year||checkDate.getUTCMonth()!==month-1||checkDate.getUTCDate()!==dayNumber)throw new Error("В резервной копии обнаружена несуществующая дата.");
+  if(day.sections!==undefined&&!Array.isArray(day.sections))throw new Error("Повреждена структура разделов за "+date+".");
+  for(const section of day.sections||[])if(!isRecord(section)||typeof section.name!=="string"||!Array.isArray(section.tasks)||section.tasks.some(task=>!isRecord(task)||typeof task.name!=="string"))throw new Error("Повреждён раздел или задача за "+date+".");
+  if(day.habitDefinitions!==undefined&&!Array.isArray(day.habitDefinitions))throw new Error("Повреждён список привычек за "+date+".");
+  if(day.habitChecks!==undefined&&!isRecord(day.habitChecks))throw new Error("Повреждены отметки привычек за "+date+".");
+ }
+ const hasChecksum=raw.checksum!==undefined&&raw.checksum!==null;
+ if(version===2||hasChecksum){
+  if(raw.checksumAlgorithm!=="SHA-256"||typeof raw.checksum!=="string"||!/^[a-f0-9]{64}$/i.test(raw.checksum))throw new Error("В резервной копии отсутствует корректная контрольная сумма SHA-256.");
+  if(await hashBackupData(data)!==raw.checksum.toLowerCase())throw new Error("Контрольная сумма не совпадает. Файл мог быть повреждён или изменён.");
+ }else if(raw.checksumAlgorithm&&raw.checksumAlgorithm!=="SHA-256")throw new Error("Неизвестный алгоритм проверки резервной копии.");
+ return migrateData(data);
+}
+
 function modal(html){const el=document.createElement("div");el.className="modal-back";el.innerHTML='<div class="modal">'+html+'</div>';document.body.append(el);el.onclick=e=>{if(e.target===el)el.remove()};return el}
 function timePickerMarkup(id,value=""){const selected=String(value||"");return '<div class="time-picker"><label class="time-picker-trigger"><span class="time-picker-symbol" aria-hidden="true">◷</span><span data-time-label>'+esc(selected||"Время")+'</span><input id="'+id+'" class="time-picker-native" type="time" value="'+esc(selected)+'" aria-label="Время"></label><button type="button" class="time-clear" data-time-clear="'+id+'" '+(selected?"":"hidden")+' aria-label="Убрать время">×</button></div>'}
 function bindTimePicker(root,id){const input=root.querySelector("#"+id),label=root.querySelector("[data-time-label]"),clear=root.querySelector("[data-time-clear]");if(!input||!label||!clear)return()=>{};const sync=()=>{label.textContent=input.value||"Время";clear.hidden=!input.value};input.addEventListener("input",sync);input.addEventListener("change",sync);clear.onclick=()=>{input.value="";sync()};sync();return sync}
