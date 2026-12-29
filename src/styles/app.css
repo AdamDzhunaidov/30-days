@@ -54,3 +54,44 @@
 
 /* History and settings reliability — v0.31 */
 .cal-dot.record{background:#9aa8a6}.settings-save-status:empty{display:none}.settings-save-status.is-error{color:#e58b8b}
+
+
+/* Permanent habits and individual history — v0.33 */
+
+.habit-title{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:5px 0;border:0;background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.habit-title .habit-name{min-width:0;overflow-wrap:anywhere}
+.habit-check{width:34px;height:34px;border:1px solid #61716e;border-radius:50%;display:grid;place-items:center;flex:none;padding:0;background:transparent;color:var(--muted);font-size:17px;font-weight:700;cursor:pointer}
+.habit-check.done{background:var(--accent);border-color:var(--accent);color:#10201d}
+.habit-check.missed{background:#713f46;border-color:#a9636d;color:#fff}
+.habit-check.skipped{background:#3a4547;border-color:#687477;color:#d4dddd}
+.habit-title:focus-visible,.habit-check:focus-visible,.habit-day:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.habit-manager-row{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.habit-manager-icon{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:var(--panel2);font-size:18px}
+.habit-manager-copy{display:grid;gap:3px;flex:1;min-width:0}
+.habit-manager-copy strong{overflow-wrap:anywhere;font-size:14px}
+.habit-manager-copy small{color:var(--muted);font-size:11px;line-height:1.35}
+.habit-archive{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.habit-archive>summary{color:var(--muted);font-size:13px;padding:8px 0;cursor:pointer}
+.habit-detail-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 12px}
+.habit-stats-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:14px 0}
+.habit-stat{display:flex;flex-direction:column;gap:4px;min-width:0;padding:13px;border-radius:12px;background:var(--panel2)}
+.habit-stat strong{font-size:24px;color:var(--accent)}
+.habit-stat span{font-size:12px;color:var(--text)}
+.habit-stat small{font-size:11px;color:var(--muted)}
+.habit-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.habit-day{position:relative;min-width:0;aspect-ratio:1;border:1px solid var(--line);border-radius:10px;background:var(--panel2);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;padding:2px;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+.habit-day i{font-size:12px;font-style:normal;font-weight:700;color:var(--muted);min-height:12px}
+.habit-day.done{background:#234c43;border-color:#398b76;color:#e0fff5}
+.habit-day.done i{color:#8ce4c9}
+.habit-day.missed{background:#542f36;border-color:#88505a;color:#fff}
+.habit-day.missed i{color:#ffb5bd}
+.habit-day.skipped{background:#343e41;border-color:#566368;color:#dce4e5}
+.habit-day.pending{background:var(--panel2)}
+.habit-day.rest{border-color:transparent;background:transparent;color:#64706f;opacity:.5;cursor:default}
+.habit-day.is-current{outline:2px solid var(--accent);outline-offset:1px}
+.habit-day.is-future{opacity:.42;cursor:default}
+.habit-day b{position:absolute;right:5px;top:3px;color:var(--accent);font-size:11px}
+.weekday-options{display:flex;gap:7px;flex-wrap:wrap}
+.weekday-option{display:flex;align-items:center;justify-content:center;min-width:38px;min-height:38px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-size:12px}
+.weekday-option input{width:15px;height:15px;margin:0 4px 0 0;accent-color:var(--accent)}
+@media(max-width:360px){.habit-stats-grid{gap:7px}.habit-stat{padding:10px}.habit-stat strong{font-size:21px}}
