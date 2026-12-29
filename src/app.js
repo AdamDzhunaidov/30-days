@@ -54,7 +54,7 @@ function migrateChallengeAndHabitData(data){
 }
 const DATA_MIGRATIONS={
  1(data){if(!isRecord(data.days))data.days={};if(!Array.isArray(data.habits))data.habits=[];},
- 2(data){if(typeof data.habitsEnabled!=="boolean")data.habitsEnabled=(data.habits||[]).length>0||Object.values(data.days||{}).some(day=>(day?.habitDefinitions||[]).length>0);},
+ 2(data){if(typeof data.habitsEnabled!=="boolean")data.habitsEnabled=(data.habits||[]).length>0||Object.values(data.days||{}).some(day=>(day?.habitDefinitions||[]).length>0)||(data.template?.habitDefinitions||[]).length>0||(data.templates||[]).some(template=>(template?.habitDefinitions||[]).length>0);},
  3(data){if(!Number.isFinite(Number(data.threshold)))data.threshold=70;},
  4(data){if(data.templates!==undefined&&!Array.isArray(data.templates))data.templates=[];},
  5(data){migrateChallengeAndHabitData(data);}
