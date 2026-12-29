@@ -6,17 +6,85 @@ function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0
 function fromKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d,12)}
 function shift(k,n){const d=fromKey(k);d.setDate(d.getDate()+n);return dateKey(d)}
 function monthKey(k){return k.slice(0,7)}
-const key="30days-data-v1",DB_NAME="30days-local";let db=loadLegacy(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today());
+const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=5;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today());
 const app=document.querySelector("#app");let detailsOpen={metrics:false,reflection:false};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function emptyDB(){return{schemaVersion:4,days:{},habits:[],habitsEnabled:false,template:null,threshold:70}}
+function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},threshold:70}}
+function isRecord(value){return !!value&&typeof value==="object"&&!Array.isArray(value)}
+function addHabitSchedule(habit){if(!isRecord(habit.schedule))habit.schedule={type:"daily",weekdays:[],timesPerWeek:null};return habit}
+function normaliseChallenge(challenge,index=0){
+ const source=isRecord(challenge)?challenge:{},rawRecords=isRecord(source.records)?source.records:isRecord(source.days)?source.days:{},records={};
+ for(const [date,value] of Object.entries(rawRecords)){
+  if(!isRecord(value))continue;
+  const oldStatus=value.status||"pending",status=oldStatus==="passed"?"done":oldStatus==="violation"?"missed":oldStatus;
+  records[date]={...value,status,note:String(value.note??value.description??""),updatedAt:value.updatedAt||null};
+  delete records[date].description;
+ }
+ const status=source.status==="archived"?"archived":source.status==="paused"?"paused":source.status==="completed"?"completed":source.status==="scheduled"?"scheduled":"active";
+ const startDate=/^\d{4}-\d{2}-\d{2}$/.test(String(source.startDate||""))?source.startDate:today();
+ return{id:String(source.id||("challenge-"+startDate+"-"+index)),name:String(source.name||source.title||"Мой челлендж"),title:String(source.title||source.name||"Мой челлендж"),icon:String(source.icon||""),color:String(source.color||"teal"),startDate,durationDays:Math.max(1,Math.min(3650,Number(source.durationDays)||30)),schedule:isRecord(source.schedule)?source.schedule:{type:"daily",weekdays:[],timesPerWeek:null},linkedHabitId:source.linkedHabitId||null,status,records,createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,archivedAt:source.archivedAt||null};
+}
+function migrateChallengeAndHabitData(data){
+ if(!isRecord(data.days))data.days={};
+ if(!Array.isArray(data.habits))data.habits=[];
+ if(!Array.isArray(data.templates))data.templates=[];
+ const challengeSources=Array.isArray(data.challenges)?[...data.challenges]:[];
+ if(isRecord(data.challenge)){
+  const legacy=normaliseChallenge(data.challenge,challengeSources.length);
+  if(!challengeSources.some(item=>String(item?.id||"")===legacy.id)){
+   const isEmptyAutoCreatedChallenge=legacy.id==="challenge-30-days"&&Object.keys(legacy.records).length===0;
+   if(!isEmptyAutoCreatedChallenge)challengeSources.push(legacy);
+  }
+ }
+ const seen=new Set();
+ data.challenges=challengeSources.map((item,index)=>normaliseChallenge(item,index)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true;});
+ delete data.challenge;
+ if(!isRecord(data.habitEntries))data.habitEntries={};
+ for(const habit of data.habits)addHabitSchedule(habit);
+ for(const template of data.templates)if(Array.isArray(template?.habitDefinitions))for(const habit of template.habitDefinitions)addHabitSchedule(habit);
+ if(isRecord(data.template)&&Array.isArray(data.template.habitDefinitions))for(const habit of data.template.habitDefinitions)addHabitSchedule(habit);
+ for(const [date,day] of Object.entries(data.days)){
+  if(!isRecord(day))continue;
+  if(!isRecord(day.habitChecks))day.habitChecks={};
+  if(Array.isArray(day.habitDefinitions))for(const habit of day.habitDefinitions)addHabitSchedule(habit);
+  const entries=isRecord(data.habitEntries[date])?data.habitEntries[date]:(data.habitEntries[date]={});
+  for(const [habitId,checked] of Object.entries(day.habitChecks))if(checked===true&&!isRecord(entries[habitId]))entries[habitId]={status:"done",note:"",updatedAt:day.completedAt||day.createdAt||null};
+ }
+ return data;
+}
+const DATA_MIGRATIONS={
+ 1(data){if(!isRecord(data.days))data.days={};if(!Array.isArray(data.habits))data.habits=[];},
+ 2(data){if(typeof data.habitsEnabled!=="boolean")data.habitsEnabled=(data.habits||[]).length>0||Object.values(data.days||{}).some(day=>(day?.habitDefinitions||[]).length>0);},
+ 3(data){if(!Number.isFinite(Number(data.threshold)))data.threshold=70;},
+ 4(data){if(data.templates!==undefined&&!Array.isArray(data.templates))data.templates=[];},
+ 5(data){migrateChallengeAndHabitData(data);}
+};
+function migrateData(source){
+ const data=isRecord(source)?JSON.parse(JSON.stringify(source)):emptyDB();
+ let version=Number.isSafeInteger(data.schemaVersion)&&data.schemaVersion>=0?data.schemaVersion:0;
+ if(version>CURRENT_SCHEMA_VERSION)throw new Error("Данные созданы более новой версией приложения. Обнови приложение перед восстановлением этой копии.");
+ while(version<CURRENT_SCHEMA_VERSION){const next=version+1,migration=DATA_MIGRATIONS[next];if(typeof migration!=="function")throw new Error("Не найдена миграция данных версии "+next+".");migration(data);data.schemaVersion=next;version=next;}
+ migrateChallengeAndHabitData(data);data.schemaVersion=CURRENT_SCHEMA_VERSION;return data;
+}
 function loadLegacy(){try{const v=JSON.parse(localStorage.getItem(key));return v&&typeof v==="object"?v:emptyDB()}catch{return emptyDB()}}
 function openDB(){return new Promise((resolve,reject)=>{if(!("indexedDB"in window)){reject(new Error("IndexedDB недоступен"));return}const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains("state"))r.result.createObjectStore("state")};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 function writeDB(v){return new Promise((resolve,reject)=>{if(!idb){try{localStorage.setItem(key,JSON.stringify(v));resolve()}catch(e){reject(e)}return}const tx=idb.transaction("state","readwrite");tx.objectStore("state").put(v,"main");tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
-async function initStorage(){try{idb=await openDB();const v=await new Promise((resolve,reject)=>{const r=idb.transaction("state","readonly").objectStore("state").get("main");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});if(v&&typeof v==="object")db=v;else{db=loadLegacy();db.schemaVersion=2;await writeDB(db)}storageMode="indexeddb"}catch(e){console.warn("Используется localStorage",e);try{idb?.close()}catch{}idb=null;db=loadLegacy();storageMode="local"}}
-let saveQueue=Promise.resolve();function save(){db.schemaVersion=4;let snapshot;try{snapshot=JSON.parse(JSON.stringify(db))}catch(e){console.error(e);alert("Не удалось подготовить данные к сохранению.");return Promise.reject(e)}saveQueue=saveQueue.catch(()=>{}).then(()=>writeDB(snapshot));saveQueue.catch(e=>{console.error(e);alert("Ошибка сохранения. Не закрывай страницу.")});return saveQueue}
-function ensureTemplate(){if(typeof db.habitsEnabled!=="boolean"){const hasHabits=(db.habits||[]).length>0||Object.values(db.days||{}).some(d=>(d.habitDefinitions||[]).length>0)||Array.isArray(db.templates)&&db.templates.some(t=>(t.habitDefinitions||[]).length>0);db.habitsEnabled=hasHabits}if(!Array.isArray(db.templates)||!db.templates.length){if(!db.template||!Array.isArray(db.template.sections)){db.template={name:"Основной шаблон",sections:SECTION_SEED.map(s=>({id:s.id,name:s.name,icon:s.icon,tasks:s.tasks.map((name,i)=>({id:s.id+"-t"+i,name,description:"",weight:1}))})),habitDefinitions:(db.habits||[]).map(h=>({...h}))}}db.templates=[{...db.template,id:db.template.id||"template-main",archived:false}];db.activeTemplateId=db.templates[0].id}if(!db.primaryTemplateId||!db.templates.some(t=>t.id===db.primaryTemplateId&&!t.archived))db.primaryTemplateId=db.activeTemplateId;let active=db.templates.find(t=>t.id===db.activeTemplateId&&!t.archived);if(!active){active=db.templates.find(t=>!t.archived)||db.templates[0];db.activeTemplateId=active.id}if(!Array.isArray(active.habitDefinitions))active.habitDefinitions=(db.habits||[]).map(h=>({...h}));db.template=active;for(const t of db.templates)if(!Array.isArray(t.habitDefinitions))t.habitDefinitions=(db.habits||[]).map(h=>({...h}));for(const d of Object.values(db.days||{})){if(!Array.isArray(d.habitDefinitions))d.habitDefinitions=(db.habits||[]).map(h=>({...h}))}db.schemaVersion=4} function createDay(k){ensureTemplate();const template=db.templates.find(t=>t.id===db.primaryTemplateId&&!t.archived)||db.template;return{date:k,sections:template.sections.map(s=>({...s,tasks:s.tasks.map(t=>({...t,id:crypto.randomUUID(),done:false,status:"pending"}))})),habitDefinitions:template.habitDefinitions.filter(h=>h.active!==false).map(h=>({...h})),habitChecks:{},metrics:{},reflection:{},createdAt:new Date().toISOString()}}
+async function initStorage(){
+ let stored=null;
+ try{idb=await openDB()}catch(error){idb=null;storageMode="local";console.warn("IndexedDB недоступна, используется localStorage.",error)}
+ if(idb){
+  try{stored=await new Promise((resolve,reject)=>{const request=idb.transaction("state","readonly").objectStore("state").get("main");request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});storageMode="indexeddb"}
+  catch(error){try{idb.close()}catch{}idb=null;throw new Error("Не удалось безопасно прочитать IndexedDB. Приложение остановило загрузку, чтобы не заменить более свежие данные устаревшей копией: "+error.message)}
+ }
+ if(!stored)stored=loadLegacy();
+ db=migrateData(stored||emptyDB());ensureTemplate();
+ if(!db.days[today()])db.days[today()]=createDay(today());
+ await writeDB(db);
+}
+let saveQueue=Promise.resolve();function save(){db.schemaVersion=CURRENT_SCHEMA_VERSION;let snapshot;try{snapshot=JSON.parse(JSON.stringify(db))}catch(e){console.error(e);alert("Не удалось подготовить данные к сохранению.");return Promise.reject(e)}saveQueue=saveQueue.catch(()=>{}).then(()=>writeDB(snapshot));saveQueue.catch(e=>{console.error(e);alert("Ошибка сохранения. Не закрывай страницу.")});return saveQueue}
+function ensureTemplate(){if(typeof db.habitsEnabled!=="boolean"){const hasHabits=(db.habits||[]).length>0||Object.values(db.days||{}).some(d=>(d.habitDefinitions||[]).length>0)||Array.isArray(db.templates)&&db.templates.some(t=>(t.habitDefinitions||[]).length>0);db.habitsEnabled=hasHabits}if(!Array.isArray(db.templates)||!db.templates.length){if(!db.template||!Array.isArray(db.template.sections)){db.template={name:"Основной шаблон",sections:SECTION_SEED.map(s=>({id:s.id,name:s.name,icon:s.icon,tasks:s.tasks.map((name,i)=>({id:s.id+"-t"+i,name,description:"",weight:1}))})),habitDefinitions:(db.habits||[]).map(h=>({...h}))}}db.templates=[{...db.template,id:db.template.id||"template-main",archived:false}];db.activeTemplateId=db.templates[0].id}if(!db.primaryTemplateId||!db.templates.some(t=>t.id===db.primaryTemplateId&&!t.archived))db.primaryTemplateId=db.activeTemplateId;let active=db.templates.find(t=>t.id===db.activeTemplateId&&!t.archived);if(!active){active=db.templates.find(t=>!t.archived)||db.templates[0];db.activeTemplateId=active.id}if(!Array.isArray(active.habitDefinitions))active.habitDefinitions=(db.habits||[]).map(h=>({...h}));db.template=active;for(const t of db.templates)if(!Array.isArray(t.habitDefinitions))t.habitDefinitions=(db.habits||[]).map(h=>({...h}));for(const d of Object.values(db.days||{})){if(!Array.isArray(d.habitDefinitions))d.habitDefinitions=(db.habits||[]).map(h=>({...h}))}db.schemaVersion=CURRENT_SCHEMA_VERSION} function createDay(k){ensureTemplate();const template=db.templates.find(t=>t.id===db.primaryTemplateId&&!t.archived)||db.template;return{date:k,sections:template.sections.map(s=>({...s,tasks:s.tasks.map(t=>({...t,id:crypto.randomUUID(),done:false,status:"pending"}))})),habitDefinitions:template.habitDefinitions.filter(h=>h.active!==false).map(h=>({...h})),habitChecks:{},metrics:{},reflection:{},createdAt:new Date().toISOString()}}
 function getDay(k=selectedDate,create=false){if(!db.days[k]&&create){db.days[k]=createDay(k);save()}return db.days[k]||null}
+function syncHabitRecord(day,id,checked){const date=day?.date||selectedDate;if(!isRecord(db.habitEntries))db.habitEntries={};if(!isRecord(db.habitEntries[date]))db.habitEntries[date]={};if(checked)db.habitEntries[date][id]={status:"done",note:"",updatedAt:new Date().toISOString()};else delete db.habitEntries[date][id];if(!Object.keys(db.habitEntries[date]).length)delete db.habitEntries[date];}
 function progress(d){if(!d)return null;const all=(d.sections||[]).flatMap(s=>s.tasks||[]).filter(t=>t.status!=="na");const total=all.reduce((a,t)=>a+(Number(t.weight)||1),0),done=all.filter(t=>t.done).reduce((a,t)=>a+(Number(t.weight)||1),0);return total?Math.round(done/total*100):null}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button data-screen="challenge"><span>◷</span>Челлендж</button><button data-screen="analytics"><span>▥</span>Аналитика</button><button data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
@@ -38,7 +106,7 @@ else{body='<section class="progress"><div class="progress-row"><span class="subt
 app.innerHTML='<main class="shell">'+header(fmt(selectedDate),"ЕЖЕДНЕВНИК")+'<div class="date-tools"><button class="icon-btn" data-prev aria-label="Предыдущий день">‹</button><button class="date-open" data-calendar>'+fmt(selectedDate,{day:"numeric",month:"long",year:"numeric"})+' <span>▦</span></button><button class="icon-btn" data-next aria-label="Следующий день" '+(selectedDate>=today()?"disabled":"")+'>›</button></div>'+body+nav()+'</main>';
 app.querySelector("[data-prev]").onclick=()=>{selectedDate=shift(selectedDate,-1);render()};app.querySelector("[data-next]").onclick=()=>{if(selectedDate<today()){selectedDate=shift(selectedDate,1);render()}};app.querySelector("[data-calendar]").onclick=()=>{calendarMonth=monthKey(selectedDate);screen="calendar";render()};app.querySelector("[data-create-day]")?.addEventListener("click",()=>{getDay(selectedDate,true);render()});
 app.querySelectorAll("[data-task-row]").forEach(row=>row.onclick=()=>{const [sid,id]=row.dataset.taskRow.split("|"),t=getDay().sections.find(s=>s.id===sid)?.tasks.find(x=>x.id===id);if(!t)return;t.done=!t.done;t.status=t.done?"done":"pending";save();render()});
-app.querySelectorAll("[data-habit-row]").forEach(row=>row.onclick=()=>{const d=getDay(),id=row.dataset.habitRow;d.habitChecks[id]=!d.habitChecks[id];save();render()});app.querySelectorAll("[data-edit-habit]").forEach(row=>{let timer=null,moved=false;row.addEventListener('pointerdown',()=>{moved=false;timer=setTimeout(()=>{timer=null;moved=true;editDayHabit(row.dataset.editHabit)},520)});const stop=()=>{if(timer)clearTimeout(timer);timer=null};row.addEventListener('pointerup',stop);row.addEventListener('pointercancel',stop);row.addEventListener('pointermove',e=>{if(Math.abs(e.movementX)+Math.abs(e.movementY)>10)stop()});row.addEventListener('click',e=>{if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true)});app.querySelector("[data-add-day-habit]")?.addEventListener("click",()=>editDayHabit(null));
+app.querySelectorAll("[data-habit-row]").forEach(row=>row.onclick=()=>{const d=getDay(),id=row.dataset.habitRow;d.habitChecks[id]=!d.habitChecks[id];syncHabitRecord(d,id,d.habitChecks[id]);save();render()});app.querySelectorAll("[data-edit-habit]").forEach(row=>{let timer=null,moved=false;row.addEventListener('pointerdown',()=>{moved=false;timer=setTimeout(()=>{timer=null;moved=true;editDayHabit(row.dataset.editHabit)},520)});const stop=()=>{if(timer)clearTimeout(timer);timer=null};row.addEventListener('pointerup',stop);row.addEventListener('pointercancel',stop);row.addEventListener('pointermove',e=>{if(Math.abs(e.movementX)+Math.abs(e.movementY)>10)stop()});row.addEventListener('click',e=>{if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true)});app.querySelector("[data-add-day-habit]")?.addEventListener("click",()=>editDayHabit(null));
 app.querySelector("[data-save-template]")?.addEventListener("click",()=>saveDayAsTemplate(d));app.querySelector("[data-finish-day]")?.addEventListener("click",()=>d.completedAt?showDayReport(d):finishDay(d));app.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>openAdd(b.dataset.add));app.querySelectorAll("[data-toggle]").forEach(b=>b.onclick=()=>document.querySelector("#list-"+b.dataset.toggle).classList.toggle("hidden"));
 app.querySelectorAll("[data-metric]").forEach(i=>i.onchange=()=>{getDay().metrics[i.dataset.metric]=i.value;save()});app.querySelectorAll("[data-reflection]").forEach(i=>i.onchange=()=>{getDay().reflection[i.dataset.reflection]=i.value;save()});app.querySelectorAll("details[data-panel]").forEach(el=>el.addEventListener("toggle",()=>{detailsOpen[el.dataset.panel]=el.open}));bindNav()}
 function metric(label,id,placeholder,d){const numeric=["calories","protein","steps","prayers","quran","scrolling"].includes(id);return '<div class="field"><label>'+label+'</label><input data-metric="'+id+'" '+(numeric?'inputmode=numeric':'')+' placeholder="'+placeholder+'" value="'+esc(d.metrics?.[id]||"")+'"></div>'}
