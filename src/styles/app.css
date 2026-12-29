@@ -50,3 +50,7 @@
 
 /* Day metrics and reflection — v0.30 */
 .field-status{display:block;margin-top:6px;color:var(--muted);font-size:11px;line-height:1.35}.field-status.is-error{color:#e58b8b}.field input:focus,.field textarea:focus{border-color:var(--accent)}
+
+
+/* History and settings reliability — v0.31 */
+.cal-dot.record{background:#9aa8a6}.settings-save-status:empty{display:none}.settings-save-status.is-error{color:#e58b8b}
