@@ -97,7 +97,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button data-screen="challenge"><span>◷</span>Челлендж</button><button data-screen="analytics"><span>▥</span>Аналитика</button><button data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.29</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.30</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge")return renderChallenge();renderDay()}
 function ensureChallenge(){if(!Array.isArray(db.challenges))db.challenges=[];return db.challenges.find(item=>item.status!=="archived")||db.challenges[0]||null}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -150,9 +150,51 @@ app.querySelector("[data-prev]").onclick=()=>{selectedDate=shift(selectedDate,-1
 app.querySelectorAll("[data-task-row]").forEach(row=>{const toggle=()=>{const [sid,id]=row.dataset.taskRow.split("|"),t=getDay().sections.find(s=>s.id===sid)?.tasks.find(x=>x.id===id);if(!t)return;if(t.status==="na"){t.status="pending";t.done=false}else{t.done=!t.done;t.status=t.done?"done":"pending"}save();render()};row.onclick=toggle;row.onkeydown=e=>{if(e.key==="F2"){e.preventDefault();const [sid,id]=row.dataset.taskRow.split("|");editDayTask(sid,id);return}if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}}});
 app.querySelectorAll("[data-habit-row]").forEach(row=>row.onclick=()=>{const d=getDay(),id=row.dataset.habitRow;d.habitChecks[id]=!d.habitChecks[id];syncHabitRecord(d,id,d.habitChecks[id]);save();render()});app.querySelectorAll("[data-edit-habit]").forEach(row=>{let timer=null,moved=false;row.addEventListener('pointerdown',()=>{moved=false;timer=setTimeout(()=>{timer=null;moved=true;editDayHabit(row.dataset.editHabit)},520)});const stop=()=>{if(timer)clearTimeout(timer);timer=null};row.addEventListener('pointerup',stop);row.addEventListener('pointercancel',stop);row.addEventListener('pointermove',e=>{if(Math.abs(e.movementX)+Math.abs(e.movementY)>10)stop()});row.addEventListener('click',e=>{if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true)});app.querySelector("[data-add-day-habit]")?.addEventListener("click",()=>editDayHabit(null));
 app.querySelector("[data-save-template]")?.addEventListener("click",()=>saveDayAsTemplate(d));app.querySelector("[data-finish-day]")?.addEventListener("click",()=>d.completedAt?showDayReport(d):finishDay(d));app.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>openAdd(b.dataset.add));app.querySelectorAll("[data-toggle]").forEach(b=>b.onclick=()=>{const section=b.closest(".section"),list=section?.querySelector(".task-list");if(!list)return;const collapsed=list.classList.toggle("hidden");b.setAttribute("aria-expanded",String(!collapsed));section.classList.toggle("is-collapsed",collapsed)});
-app.querySelectorAll("[data-metric]").forEach(i=>i.onchange=()=>{getDay().metrics[i.dataset.metric]=i.value;save()});app.querySelectorAll("[data-reflection]").forEach(i=>i.onchange=()=>{getDay().reflection[i.dataset.reflection]=i.value;save()});app.querySelectorAll("details[data-panel]").forEach(el=>el.addEventListener("toggle",()=>{detailsOpen[el.dataset.panel]=el.open}));bindNav()}
-function metric(label,id,placeholder,d){const numeric=["calories","protein","steps","prayers","quran","scrolling"].includes(id);return '<div class="field"><label>'+label+'</label><input data-metric="'+id+'" '+(numeric?'inputmode=numeric':'')+' placeholder="'+placeholder+'" value="'+esc(d.metrics?.[id]||"")+'"></div>'}
-function reflection(label,id,d){return '<div class="field"><label>'+label+'</label><textarea rows="2" data-reflection="'+id+'">'+esc(d.reflection?.[id]||"")+'</textarea></div>'}
+app.querySelectorAll("[data-metric]").forEach(input=>input.onchange=()=>{
+ const id=input.dataset.metric,raw=input.value.trim(),max=Number(input.dataset.metricMax);
+ if(raw&&(!/^\\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)>max)){
+  setFieldStatus(input,"Допустимое значение: целое число от 0 до "+max+".",true);
+  input.value=String(getDay(selectedDate)?.metrics?.[id]??"");input.focus();return;
+ }
+ void persistDayField(selectedDate,"metrics",id,raw,input);
+});
+app.querySelectorAll("[data-reflection]").forEach(input=>input.onchange=()=>void persistDayField(selectedDate,"reflection",input.dataset.reflection,input.value,input));
+app.querySelectorAll("details[data-panel]").forEach(el=>el.addEventListener("toggle",()=>{detailsOpen[el.dataset.panel]=el.open}));bindNav()}
+const NUMERIC_METRIC_LIMITS={calories:20000,protein:1000,steps:200000,prayers:5,quran:10000,scrolling:1440};
+let dayFieldSaveQueue=Promise.resolve();
+function setFieldStatus(input,message,isError=false){
+ if(!input)return;
+ const field=input.closest(".field");if(!field)return;
+ let status=field.querySelector("[data-field-status]");
+ if(!status){status=document.createElement("small");status.className="field-status";status.dataset.fieldStatus="";input.insertAdjacentElement("afterend",status)}
+ status.textContent=message;status.classList.toggle("is-error",isError);status.setAttribute("role",isError?"alert":"status");
+}
+function persistDayField(date,collection,id,value,input){
+ const next=String(value??"").trim();
+ const operation=dayFieldSaveQueue.catch(()=>{}).then(async()=>{
+  const day=db.days?.[date];
+  if(!day){setFieldStatus(input,"Не удалось найти запись этого дня.",true);return false}
+  const bucket=isRecord(day[collection])?day[collection]:(day[collection]={});
+  const had=Object.prototype.hasOwnProperty.call(bucket,id),previous=bucket[id];
+  if(next)bucket[id]=next;else delete bucket[id];
+  try{await save(true);setFieldStatus(input,"Сохранено");return true}
+  catch(error){
+   if(had)bucket[id]=previous;else delete bucket[id];
+   if(input&&input.value===String(value??""))input.value=had?String(previous):"";
+   setFieldStatus(input,"Не удалось сохранить. Значение восстановлено.",true);console.error(error);return false;
+  }
+ });
+ dayFieldSaveQueue=operation;
+ return operation;
+}
+function metric(label,id,placeholder,d){
+ const max=NUMERIC_METRIC_LIMITS[id],lengthLimit={sleep:50,workout:120,screenTime:40,energy:80}[id]||120;
+ const attributes=max?'type="number" min="0" max="'+max+'" step="1" inputmode="numeric" data-metric-max="'+max+'"':'type="text" maxlength="'+lengthLimit+'"';
+ return '<div class="field"><label for="metric-'+id+'">'+label+'</label><input id="metric-'+id+'" data-metric="'+id+'" '+attributes+' placeholder="'+placeholder+'" value="'+esc(d.metrics?.[id]||"")+'"></div>';
+}
+function reflection(label,id,d){
+ return '<div class="field"><label for="reflection-'+id+'">'+label+'</label><textarea id="reflection-'+id+'" rows="3" maxlength="1200" data-reflection="'+id+'">'+esc(d.reflection?.[id]||"")+'</textarea></div>';
+}
 function renderCalendar(){const [y,m]=calendarMonth.split("-").map(Number),first=new Date(y,m-1,1,12),offset=(first.getDay()+6)%7,days=new Date(y,m,0,12).getDate(),cells=[];for(let i=0;i<offset;i++)cells.push('<div class="cal-cell blank"></div>');for(let n=1;n<=days;n++){const k=dateKey(new Date(y,m-1,n,12)),d=getDay(k),p=progress(d),future=k>today();cells.push('<button class="cal-cell '+(k===selectedDate?"selected ":"")+(future?"future ":"")+(d?"has-record":"")+'" data-date="'+k+'" '+(future?"disabled":"")+'><span>'+n+'</span>'+(p!==null?'<i class="cal-dot '+(p>=(Number(db.threshold)||70)?"good":p>=50?"mid":"low")+'"></i>':"")+'</button>')}
 app.innerHTML='<main class="shell">'+header("Календарь","ИСТОРИЯ")+'<section class="panel calendar-panel"><div class="month-nav"><button class="icon-btn" data-month-prev>‹</button><strong>'+new Intl.DateTimeFormat("ru-RU",{month:"long",year:"numeric"}).format(first)+'</strong><button class="icon-btn" data-month-next '+(calendarMonth>=monthKey(today())?"disabled":"")+'>›</button></div><div class="calendar-grid weekdays">'+["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map(x=>'<span>'+x+'</span>').join("")+'</div><div class="calendar-grid">'+cells.join("")+'</div><div class="calendar-legend"><span><i class="cal-dot good"></i> '+(Number(db.threshold)||70)+'% и выше</span>'+(Number(db.threshold||70)>50?'<span><i class="cal-dot mid"></i> 50–'+((Number(db.threshold)||70)-1)+'%</span>':'')+'<span><i class="cal-dot low"></i> Ниже 50%</span></div></section><button class="secondary full" data-today>Вернуться к сегодняшнему дню</button>'+nav()+'</main>';
 app.querySelector("[data-month-prev]").onclick=()=>{const d=new Date(y,m-2,1,12);calendarMonth=dateKey(d).slice(0,7);render()};app.querySelector("[data-month-next]").onclick=()=>{if(calendarMonth<monthKey(today())){const d=new Date(y,m,1,12);calendarMonth=dateKey(d).slice(0,7);render()}};app.querySelectorAll("[data-date]").forEach(b=>b.onclick=()=>{selectedDate=b.dataset.date;screen="day";render()});app.querySelector("[data-today]").onclick=()=>{selectedDate=today();screen="day";render()};bindNav()}
@@ -256,9 +298,9 @@ async function finishDay(day){
  }
 }
 function showDayReport(day){
- const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.filter(task=>task.status==="missed"||(!task.done&&task.status!=="done"&&day.completedAt)),notRelevant=tasks.length-eligible.length,pct=progress(day),habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length,stats=taskStats(tasks);
+ const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.filter(task=>task.status==="missed"||(!task.done&&task.status!=="done"&&day.completedAt)),notRelevant=tasks.length-eligible.length,pct=progress(day),habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length,stats=taskStats(tasks),metricsFilled=Object.values(day.metrics||{}).filter(value=>String(value??"").trim()).length,reflectionFilled=Object.values(day.reflection||{}).filter(value=>String(value??"").trim()).length;
  const scoreText=pct===null?"—":pct+"%",assessment=pct===null?"Нет задач для оценки":pct>=(Number(db.threshold)||70)?"День достиг установленного порога":pct>=50?"День выполнен частично":"Выполнение ниже установленного порога";
- const el=modal('<div class="challenge-modal-kicker">ДЕНЬ ЗАВЕРШЁН</div><h2>'+fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="report-score">'+scoreText+'</div><p class="subtle">'+assessment+'</p><div class="stat-grid"><div><strong>'+done.length+'/'+eligible.length+'</strong><span>задач выполнено</span></div><div><strong>'+missed.length+'</strong><span>не выполнено</span></div><div><strong>'+stats.done+'/'+stats.total+'</strong><span>актуальных задач</span></div><div><strong>'+checked+'/'+habits.length+'</strong><span>привычек отмечено</span></div></div>'+(notRelevant?'<p class="subtle">'+notRelevant+' задач исключено как неактуальные.</p>':'')+'<p class="subtle">Результат рассчитан по важности задач. Это оценка выполнения плана, а не оценка тебя. Отметки, показатели и итоги можно изменить в ежедневнике.</p><button class="primary" id="close-report">Вернуться к дню</button>');
+ const el=modal('<div class="challenge-modal-kicker">ДЕНЬ ЗАВЕРШЁН</div><h2>'+fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="report-score">'+scoreText+'</div><p class="subtle">'+assessment+'</p><div class="stat-grid"><div><strong>'+done.length+'/'+eligible.length+'</strong><span>задач выполнено</span></div><div><strong>'+missed.length+'</strong><span>не выполнено</span></div><div><strong>'+stats.done+'/'+stats.total+'</strong><span>актуальных задач</span></div><div><strong>'+checked+'/'+habits.length+'</strong><span>привычек отмечено</span></div><div><strong>'+metricsFilled+'/10</strong><span>показателей заполнено</span></div><div><strong>'+reflectionFilled+'/3</strong><span>пунктов рефлексии</span></div></div>'+(notRelevant?'<p class="subtle">'+notRelevant+' задач исключено как неактуальные.</p>':'')+'<p class="subtle">Результат рассчитан по важности задач. Это оценка выполнения плана, а не оценка тебя. Отметки, показатели и итоги можно изменить в ежедневнике.</p><button class="primary" id="close-report">Вернуться к дню</button>');
  el.querySelector('#close-report').onclick=()=>el.remove();
 }
 function saveDayAsTemplate(day){
