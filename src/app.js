@@ -83,7 +83,7 @@ function migrateChallengeAndHabitData(data){
  for(const [date,day] of Object.entries(data.days)){
   if(!isRecord(day))continue;
   if(!isRecord(day.habitChecks))day.habitChecks={};
-  if(Array.isArray(day.habitDefinitions))for(const habit of day.habitDefinitions)addHabitSchedule(habit);
+  if(Array.isArray(day.habitDefinitions))for(const habit of day.habitDefinitions){if(!isValidDateKey(habit.startDate))habit.startDate=firstHabitDateById.get(String(habit.id||""))||date;addHabitSchedule(habit)}
   const entries=isRecord(data.habitEntries[date])?data.habitEntries[date]:(data.habitEntries[date]={});
   for(const [habitId,entry] of Object.entries(entries)){
    if(!isRecord(entry)){delete entries[habitId];continue}
