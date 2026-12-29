@@ -6,7 +6,7 @@ function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0
 function fromKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d,12)}
 function shift(k,n){const d=fromKey(k);d.setDate(d.getDate()+n);return dateKey(d)}
 function monthKey(k){return k.slice(0,7)}
-const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=6;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today());
+const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=7;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today());
 const app=document.querySelector("#app");let detailsOpen={metrics:false,reflection:false};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},threshold:70}}
@@ -22,9 +22,37 @@ function normaliseSchedule(source){
  const weekdays=Array.isArray(value.weekdays)?Array.from(new Set(value.weekdays.map(Number).filter(day=>Number.isInteger(day)&&day>=1&&day<=7))).sort((a,b)=>a-b):[];
  return{type,weekdays:type==="weekdays"?(weekdays.length?weekdays:[1,2,3,4,5]):[],timesPerWeek:type==="weekly"?Math.max(1,Math.min(7,Math.round(Number(value.timesPerWeek)||3))):null};
 }
+function normaliseScheduleHistory(history,startDate,schedule){
+ const source=Array.isArray(history)?history:[],byDate=new Map();
+ for(const item of source)if(isRecord(item)&&isValidDateKey(item.fromDate))byDate.set(item.fromDate,normaliseSchedule(item.schedule));
+ if(!byDate.size)byDate.set(startDate,normaliseSchedule(schedule));
+ if(!byDate.has(startDate)){const first=[...byDate.keys()].sort()[0];byDate.set(startDate,byDate.get(first)||normaliseSchedule(schedule))}
+ return[...byDate.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([fromDate,value])=>({fromDate,schedule:value}));
+}
+function scheduleForEntity(entity,date){
+ const history=Array.isArray(entity?.scheduleHistory)?entity.scheduleHistory:[];
+ let selected=null;
+ for(const item of history)if(isValidDateKey(item?.fromDate)&&item.fromDate<=date)selected=item.schedule;
+ return normaliseSchedule(selected||entity?.schedule);
+}
+function nextScheduleEffectiveDate(previous,next){
+ const hasWeekly=normaliseSchedule(previous).type==="weekly"||normaliseSchedule(next).type==="weekly";
+ if(!hasWeekly)return shift(today(),1);
+ const current=fromKey(today()),mondayOffset=(current.getDay()+6)%7;
+ return shift(today(),7-mondayOffset);
+}
+function updateScheduleHistory(entity,nextSchedule,effectiveDate){
+ const current=scheduleForEntity(entity,effectiveDate);
+ const history=normaliseScheduleHistory(entity.scheduleHistory,entity.startDate||today(),entity.schedule);
+ if(JSON.stringify(current)===JSON.stringify(normaliseSchedule(nextSchedule)))return history;
+ const kept=history.filter(item=>item.fromDate<effectiveDate);
+ kept.push({fromDate:effectiveDate,schedule:normaliseSchedule(nextSchedule)});
+ return kept;
+}
 function normaliseHabit(habit,index=0){
  const source=isRecord(habit)?habit:{},archived=source.status==="archived"||source.archived===true||source.active===false;
- return{...source,id:String(source.id||("legacy-habit-"+(index+1))),name:String(source.name||"Привычка без названия"),icon:String(source.icon||"•"),description:String(source.description||""),active:source.active!==false&&!archived,status:archived?"archived":"active",schedule:normaliseSchedule(source.schedule),startDate:isValidDateKey(source.startDate)?source.startDate:today(),createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,archivedAt:source.archivedAt||null};
+ const startDate=isValidDateKey(source.startDate)?source.startDate:today(),schedule=normaliseSchedule(source.schedule);
+ return{...source,id:String(source.id||("legacy-habit-"+(index+1))),name:String(source.name||"Привычка без названия"),icon:String(source.icon||"•"),description:String(source.description||""),active:source.active!==false&&!archived,status:archived?"archived":"active",schedule,scheduleHistory:normaliseScheduleHistory(source.scheduleHistory,startDate,schedule),startDate,createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,archivedAt:source.archivedAt||null};
 }
 function addHabitSchedule(habit){if(!isRecord(habit))return habit;Object.assign(habit,normaliseHabit(habit));return habit}
 function syncHabitMaster(habit,remove=false){
@@ -45,7 +73,8 @@ function normaliseChallenge(challenge,index=0){
  }
  const status=["archived","paused","completed","scheduled"].includes(source.status)?source.status:"active",startDate=isValidDateKey(source.startDate)?source.startDate:today();
  const pausePeriods=Array.isArray(source.pausePeriods)?source.pausePeriods.filter(period=>isRecord(period)&&isValidDateKey(period.startDate)).map(period=>({startDate:period.startDate,endDate:isValidDateKey(period.endDate)?period.endDate:null})):[];
- return{id:String(source.id||("challenge-"+startDate+"-"+index)),name:String(source.name||source.title||"Мой челлендж"),title:String(source.title||source.name||"Мой челлендж"),icon:String(source.icon||""),color:String(source.color||"teal"),description:String(source.description||source.rules||""),startDate,durationDays:Math.max(1,Math.min(3650,Number(source.durationDays)||30)),schedule:normaliseSchedule(source.schedule),linkedHabitId:source.linkedHabitId?String(source.linkedHabitId):null,status,records,pausePeriods,createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,archivedAt:source.archivedAt||null};
+ const schedule=normaliseSchedule(source.schedule);
+ return{id:String(source.id||("challenge-"+startDate+"-"+index)),name:String(source.name||source.title||"Мой челлендж"),title:String(source.title||source.name||"Мой челлендж"),icon:String(source.icon||""),color:["teal","blue","amber","violet","coral"].includes(source.color)?source.color:"teal",description:String(source.description||source.rules||""),startDate,durationDays:Math.max(1,Math.min(3650,Number(source.durationDays)||30)),schedule,scheduleHistory:normaliseScheduleHistory(source.scheduleHistory,startDate,schedule),linkedHabitId:source.linkedHabitId?String(source.linkedHabitId):null,status,records,pausePeriods,createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,archivedAt:source.archivedAt||null};
 }
 function migrateChallengeAndHabitData(data){
  if(!isRecord(data.days))data.days={};
@@ -108,7 +137,12 @@ const DATA_MIGRATIONS={
  3(data){if(!Number.isFinite(Number(data.threshold)))data.threshold=70;},
  4(data){if(data.templates!==undefined&&!Array.isArray(data.templates))data.templates=[];},
  5(data){migrateChallengeAndHabitData(data);},
- 6(data){migrateHabitChallengeSchema(data);}
+ 6(data){migrateHabitChallengeSchema(data);},
+ 7(data){
+  migrateHabitChallengeSchema(data);
+  for(const habit of data.habits||[])Object.assign(habit,normaliseHabit(habit));
+  for(const challenge of data.challenges||[])Object.assign(challenge,normaliseChallenge(challenge));
+ }
 };
 function migrateData(source){
  const data=isRecord(source)?JSON.parse(JSON.stringify(source)):emptyDB();
@@ -257,10 +291,11 @@ function habitScheduleText(schedule){
  if(value.type==="weekdays")return"По дням: "+value.weekdays.map(day=>["","Пн","Вт","Ср","Чт","Пт","Сб","Вс"][day]).join(", ");
  const n=value.timesPerWeek;return n===1?"1 раз в неделю":n<5?n+" раза в неделю":n+" раз в неделю";
 }
+function habitScheduleForDate(habit,date){return scheduleForEntity(habit,date)}
 function habitIsScheduled(habit,date){
  if(!isValidDateKey(date)||date<habit.startDate)return false;
  if(habit.archivedAt&&date>String(habit.archivedAt).slice(0,10))return false;
- return scheduleAppliesOnDate(habit.schedule,date);
+ return scheduleAppliesOnDate(habitScheduleForDate(habit,date),date);
 }
 function habitRangeStats(habit,start,end){
  const from=start>habit.startDate?start:habit.startDate,to=end<today()?end:today();
@@ -326,7 +361,7 @@ function editHabitProfile(id){
   const times=Number(el.querySelector("#habit-times-per-week").value);
   if(type.value==="weekly"&&(!Number.isInteger(times)||times<1||times>7)){error.textContent="Укажи цель от 1 до 7 раз в неделю.";error.hidden=false;return}
   const previousHabits=JSON.parse(JSON.stringify(db.habits||[])),todayDay=db.days?.[today()],previousDefinitions=todayDay?JSON.parse(JSON.stringify(todayDay.habitDefinitions||[])):null,previousEnabled=db.habitsEnabled;
-  const idValue=habit?.id||crypto.randomUUID(),next={...(habit||{}),id:idValue,name,icon:el.querySelector("#habit-profile-icon").value.trim()||"•",description:el.querySelector("#habit-profile-description").value.trim(),startDate,active,status:active?"active":"archived",schedule:{type:type.value,weekdays:type.value==="weekdays"?selectedWeekdays:[],timesPerWeek:type.value==="weekly"?times:null},createdAt:habit?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),archivedAt:active?null:(habit?.archivedAt||new Date().toISOString())};
+  const idValue=habit?.id||crypto.randomUUID(),nextSchedule={type:type.value,weekdays:type.value==="weekdays"?selectedWeekdays:[],timesPerWeek:type.value==="weekly"?times:null},effectiveDate=habit?nextScheduleEffectiveDate(habit.schedule,nextSchedule):startDate,scheduleHistory=habit?updateScheduleHistory(habit,nextSchedule,effectiveDate):[{fromDate:startDate,schedule:normaliseSchedule(nextSchedule)}],next={...(habit||{}),id:idValue,name,icon:el.querySelector("#habit-profile-icon").value.trim()||"•",description:el.querySelector("#habit-profile-description").value.trim(),startDate,active,status:active?"active":"archived",schedule:normaliseSchedule(nextSchedule),scheduleHistory,createdAt:habit?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),archivedAt:active?null:(habit?.archivedAt||new Date().toISOString())};
   const index=(db.habits||[]).findIndex(item=>item.id===idValue);if(index>=0)db.habits[index]=next;else db.habits.push(next);
   if(!habit&&active)db.habitsEnabled=true;syncHabitTodaySnapshot(next);
   saveButton.disabled=true;saveButton.textContent="Сохранение…";
