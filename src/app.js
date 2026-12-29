@@ -94,7 +94,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button data-screen="challenge"><span>◷</span>Челлендж</button><button data-screen="analytics"><span>▥</span>Аналитика</button><button data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.25</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.26</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge")return renderChallenge();renderDay()}
 function ensureChallenge(){if(!Array.isArray(db.challenges))db.challenges=[];return db.challenges.find(item=>item.status!=="archived")||db.challenges[0]||null}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
