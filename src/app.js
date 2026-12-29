@@ -151,9 +151,9 @@ app.querySelectorAll("[data-task-row]").forEach(row=>{const toggle=()=>{const [s
 app.querySelectorAll("[data-habit-row]").forEach(row=>row.onclick=()=>{const d=getDay(),id=row.dataset.habitRow;d.habitChecks[id]=!d.habitChecks[id];syncHabitRecord(d,id,d.habitChecks[id]);save();render()});app.querySelectorAll("[data-edit-habit]").forEach(row=>{let timer=null,moved=false;row.addEventListener('pointerdown',()=>{moved=false;timer=setTimeout(()=>{timer=null;moved=true;editDayHabit(row.dataset.editHabit)},520)});const stop=()=>{if(timer)clearTimeout(timer);timer=null};row.addEventListener('pointerup',stop);row.addEventListener('pointercancel',stop);row.addEventListener('pointermove',e=>{if(Math.abs(e.movementX)+Math.abs(e.movementY)>10)stop()});row.addEventListener('click',e=>{if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true)});app.querySelector("[data-add-day-habit]")?.addEventListener("click",()=>editDayHabit(null));
 app.querySelector("[data-save-template]")?.addEventListener("click",()=>saveDayAsTemplate(d));app.querySelector("[data-finish-day]")?.addEventListener("click",()=>d.completedAt?showDayReport(d):finishDay(d));app.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>openAdd(b.dataset.add));app.querySelectorAll("[data-toggle]").forEach(b=>b.onclick=()=>{const section=b.closest(".section"),list=section?.querySelector(".task-list");if(!list)return;const collapsed=list.classList.toggle("hidden");b.setAttribute("aria-expanded",String(!collapsed));section.classList.toggle("is-collapsed",collapsed)});
 app.querySelectorAll("[data-metric]").forEach(input=>input.onchange=()=>{
- const id=input.dataset.metric,raw=input.value.trim(),max=Number(input.dataset.metricMax);
- if(raw&&(!/^\\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)>max)){
-  setFieldStatus(input,"Допустимое значение: целое число от 0 до "+max+".",true);
+ const id=input.dataset.metric,raw=input.value.trim(),maxValue=input.dataset.metricMax;
+ if(maxValue&&raw&&(!/^\\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)>Number(maxValue))){
+  setFieldStatus(input,"Допустимое значение: целое число от 0 до "+maxValue+".",true);
   input.value=String(getDay(selectedDate)?.metrics?.[id]??"");input.focus();return;
  }
  void persistDayField(selectedDate,"metrics",id,raw,input);
