@@ -6,7 +6,7 @@ function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0
 function fromKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d,12)}
 function shift(k,n){const d=fromKey(k);d.setDate(d.getDate()+n);return dateKey(d)}
 function monthKey(k){return k.slice(0,7)}
-const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=6;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today());
+const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=6;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today());
 const app=document.querySelector("#app");let detailsOpen={metrics:false,reflection:false};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},threshold:70}}
@@ -83,9 +83,9 @@ function migrateChallengeAndHabitData(data){
   const entries=isRecord(data.habitEntries[date])?data.habitEntries[date]:(data.habitEntries[date]={});
   for(const [habitId,entry] of Object.entries(entries)){
    if(!isRecord(entry)){delete entries[habitId];continue}
-   const status=["done","missed","skipped"].includes(entry.status)?entry.status:"pending";
-   if(status==="pending"){delete entries[habitId];continue}
-   entries[habitId]={...entry,status,note:String(entry.note||""),updatedAt:entry.updatedAt||null};
+   const status=["done","missed","skipped","pending"].includes(entry.status)?entry.status:"pending",note=String(entry.note||"");
+   if(status==="pending"&&!note){delete entries[habitId];continue}
+   entries[habitId]={...entry,status,note,updatedAt:entry.updatedAt||null};
   }
   for(const [habitId,checked] of Object.entries(day.habitChecks))if(checked===true&&!isRecord(entries[habitId]))entries[habitId]={status:"done",note:"",updatedAt:day.completedAt||day.createdAt||null};
   for(const [habitId,entry] of Object.entries(entries)){if(entry.status==="done")day.habitChecks[habitId]=true;else delete day.habitChecks[habitId]}
@@ -134,8 +134,8 @@ function restoreTemplateState(snapshot){const old=JSON.parse(snapshot);db.templa
 async function persistTemplateState(snapshot,message="Не удалось сохранить шаблон. Изменения отменены."){try{ensureTemplate();await save(true);renderSettings();return true}catch(error){restoreTemplateState(snapshot);renderSettings();alert(message);return false}}
 function createDay(k){ensureTemplate();const template=db.templates.find(t=>t.id===db.primaryTemplateId&&!t.archived)||db.template;return{date:k,sections:template.sections.map(s=>({...s,tasks:s.tasks.map(t=>({...t,id:crypto.randomUUID(),done:false,status:"pending"}))})),habitDefinitions:(db.habits||[]).filter(h=>h.active!==false&&h.status!=="archived").map(h=>JSON.parse(JSON.stringify(h))),habitChecks:{},metrics:{},reflection:{},createdAt:new Date().toISOString()}}
 function getDay(k=selectedDate,create=false){if(!db.days[k]&&create){db.days[k]=createDay(k);save()}return db.days[k]||null}
-function getHabitEntry(date,id){const entry=db.habitEntries?.[date]?.[id];if(isRecord(entry)&&["done","missed","skipped"].includes(entry.status))return entry;if(db.days?.[date]?.habitChecks?.[id])return{status:"done",note:"",updatedAt:null};return{status:"pending",note:"",updatedAt:null}}
-function setHabitEntry(date,id,status,note=""){if(!isRecord(db.habitEntries))db.habitEntries={};if(!isRecord(db.habitEntries[date]))db.habitEntries[date]={};if(!["done","missed","skipped"].includes(status))delete db.habitEntries[date][id];else db.habitEntries[date][id]={status,note:String(note||""),updatedAt:new Date().toISOString()};if(!Object.keys(db.habitEntries[date]).length)delete db.habitEntries[date];const day=db.days?.[date];if(day){if(!isRecord(day.habitChecks))day.habitChecks={};if(status==="done")day.habitChecks[id]=true;else delete day.habitChecks[id]}}
+function getHabitEntry(date,id){const entry=db.habitEntries?.[date]?.[id];if(isRecord(entry)&&["done","missed","skipped","pending"].includes(entry.status))return entry;if(db.days?.[date]?.habitChecks?.[id])return{status:"done",note:"",updatedAt:null};return{status:"pending",note:"",updatedAt:null}}
+function setHabitEntry(date,id,status,note=""){if(!isRecord(db.habitEntries))db.habitEntries={};if(!isRecord(db.habitEntries[date]))db.habitEntries[date]={};if(!["done","missed","skipped","pending"].includes(status)||(status==="pending"&&!String(note||"").trim()))delete db.habitEntries[date][id];else db.habitEntries[date][id]={status,note:String(note||""),updatedAt:new Date().toISOString()};if(!Object.keys(db.habitEntries[date]).length)delete db.habitEntries[date];const day=db.days?.[date];if(day){if(!isRecord(day.habitChecks))day.habitChecks={};if(status==="done")day.habitChecks[id]=true;else delete day.habitChecks[id]}}
 function scheduleAppliesOnDate(schedule,date){const value=normaliseSchedule(schedule);if(value.type==="daily"||value.type==="weekly")return true;const weekday=fromKey(date).getDay()||7;return value.weekdays.includes(weekday)}
 function syncHabitRecord(day,id,checked){setHabitEntry(day?.date||selectedDate,id,checked?"done":"pending","")}
 function taskStats(tasks){
@@ -148,7 +148,7 @@ function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button data-screen="challenge"><span>◷</span>Челлендж</button><button data-screen="analytics"><span>▥</span>Аналитика</button><button data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
 function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.32</small></div></header>'}
-function render(){if(screen==="calendar")return renderCalendar();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge")return renderChallenge();renderDay()}
+function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge")return renderChallenge();renderDay()}
 function ensureChallenge(){if(!Array.isArray(db.challenges))db.challenges=[];return db.challenges.find(item=>item.status!=="archived")||db.challenges[0]||null}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
 function challengeDayNumber(ch){const a=ch.startDate.split('-').map(Number),b=today().split('-').map(Number),start=Date.UTC(a[0],a[1]-1,a[2]),now=Date.UTC(b[0],b[1]-1,b[2]);return Math.floor((now-start)/86400000)+1}
