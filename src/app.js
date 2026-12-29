@@ -203,7 +203,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.37</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.38</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
 function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -1095,7 +1095,19 @@ async function validateBackup(raw){
  return migrateData(data);
 }
 
-function modal(html){const el=document.createElement("div");el.className="modal-back";el.innerHTML='<div class="modal">'+html+'</div>';document.body.append(el);el.onclick=e=>{if(e.target===el)el.remove()};return el}
+function modal(html){
+ const el=document.createElement("div");el.className="modal-back";
+ el.innerHTML='<section class="modal" role="dialog" aria-modal="true"><div class="modal-scroll-content">'+html+'</div></section>';
+ const panel=el.querySelector(".modal"),heading=panel.querySelector("h2");
+ if(heading){
+  const titleRow=document.createElement("div");titleRow.className="modal-title-row";
+  const close=document.createElement("button");close.type="button";close.className="modal-close";close.setAttribute("aria-label","Закрыть окно");close.textContent="×";
+  heading.parentNode.insertBefore(titleRow,heading);titleRow.append(heading,close);close.onclick=()=>el.remove();
+ }
+ document.body.append(el);
+ el.onclick=event=>{if(event.target===el)el.remove()};
+ return el;
+}
 function timePickerMarkup(id,value=""){const selected=String(value||"");return '<div class="time-picker"><label class="time-picker-trigger"><span class="time-picker-symbol" aria-hidden="true">◷</span><span data-time-label>'+esc(selected||"Время")+'</span><input id="'+id+'" class="time-picker-native" type="time" value="'+esc(selected)+'" aria-label="Время"></label><button type="button" class="time-clear" data-time-clear="'+id+'" '+(selected?"":"hidden")+' aria-label="Убрать время">×</button></div>'}
 function bindTimePicker(root,id){const input=root.querySelector("#"+id),label=root.querySelector("[data-time-label]"),clear=root.querySelector("[data-time-clear]");if(!input||!label||!clear)return()=>{};const sync=()=>{label.textContent=input.value||"Время";clear.hidden=!input.value};input.addEventListener("input",sync);input.addEventListener("change",sync);clear.onclick=()=>{input.value="";sync()};sync();return sync}
 function taskNameMarkup(nameId,iconId,timeId,name="",icon="",time=""){return '<div class="field task-name-field"><div class="task-field-head"><label for="'+nameId+'">Название</label>'+timePickerMarkup(timeId,time)+'</div><div class="task-name-row"><input id="'+iconId+'" class="task-icon-input" maxlength="6" value="'+esc(icon)+'" placeholder="✦" aria-label="Значок задачи"><input id="'+nameId+'" maxlength="120" value="'+esc(name)+'"></div></div>'}
