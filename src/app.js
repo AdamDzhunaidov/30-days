@@ -267,8 +267,8 @@ function challengeStats(ch){
    for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeDateScheduled(ch,date)){total++;read(date)}
   }
  }
- const pending=normaliseSchedule(challengeScheduleForDate(ch,to||ch.startDate)).type==="weekly"?Math.max(0,total-done):Math.max(0,total-done-missed-skipped);
- return{total,done,missed,skipped,pending,percentage:total?Math.round(Math.min(done,total)/total*100):null,endDate:end};
+ const pending=Math.max(0,total-done-missed-skipped),remaining=Math.max(0,total-done);
+ return{total,done,missed,skipped,pending,remaining,percentage:total?Math.round(Math.min(done,total)/total*100):null,endDate:end};
 }
 function challengeRangeStats(ch,rangeStart,rangeEnd){
  const challengeEnd=challengeEffectiveEndDate(ch),expectedTo=rangeEnd<challengeEnd?rangeEnd:challengeEnd,observedTo=expectedTo<today()?expectedTo:today();
