@@ -277,7 +277,7 @@ function challengeRangeStats(ch,rangeStart,rangeEnd){
  const read=date=>{const entry=getChallengeEntry(ch,date);if(entry.status==="done")done++;else if(entry.status==="missed")missed++;else if(entry.status==="skipped")skipped++};
  const first=fromKey(rangeStart),firstMonday=shift(rangeStart,-((first.getDay()+6)%7));
  for(let week=firstMonday;week<=observedTo;week=shift(week,7)){
-  const weekEnd=shift(week,6),periodStart=[week,rangeStart,ch.startDate].sort().at(-1),periodEnd=[weekEnd,expectedTo].sort()[0];
+  const weekEnd=shift(week,6),starts=[week,rangeStart,ch.startDate],periodStart=starts.reduce((latest,value)=>value>latest?value:latest),periodEnd=weekEnd<expectedTo?weekEnd:expectedTo;
   if(periodEnd<periodStart)continue;
   const schedule=challengeScheduleForDate(ch,periodStart);
   if(schedule.type==="weekly"){
