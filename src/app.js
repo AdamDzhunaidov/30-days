@@ -211,7 +211,7 @@ function challengeEffectiveEndDate(ch){
  const base=shift(ch.startDate,(Number(ch.durationDays)||30)-1);
  const planned=shift(base,challengePauseDays(ch,ch.startDate,shift(today(),1)));
  const completedDate=isValidDateKey(String(ch.completedAt||"").slice(0,10))?String(ch.completedAt).slice(0,10):null;
- return ch.status==="completed"&&completedDate&&completedDate<planned?completedDate:planned;
+ return completedDate&&completedDate<planned?completedDate:planned;
 }
 function challengeDayNumber(ch,date){
  if(!isValidDateKey(date)||date<ch.startDate||challengeIsPaused(ch,date))return null;
@@ -434,7 +434,7 @@ function challengeCalendarMarkup(ch,expanded){
  return months.join("");
 }
 async function renderChallengeDetail(ch){
- const end=challengeEffectiveEndDate(ch),stats=challengeStats(ch),state=challengeStateLabel(ch),schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate),expanded=challengeCalendarExpanded,linked=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null,ended=ch.status==="completed"||challengeIsExpired(ch),weekStart=shift(today(),-((fromKey(today()).getDay()+6)%7)),weekStats=challengeRangeStats(ch,weekStart,shift(weekStart,6)),monthStart=today().slice(0,7)+"-01",monthEnd=shift(monthStart,new Date(fromKey(monthStart).getFullYear(),fromKey(monthStart).getMonth()+1,0,12).getDate()-1),monthStats=challengeRangeStats(ch,monthStart,monthEnd);
+ const end=challengeEffectiveEndDate(ch),stats=challengeStats(ch),state=challengeStateLabel(ch),schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate),expanded=challengeCalendarExpanded,linked=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null,ended=ch.status==="completed"||!!ch.completedAt||challengeIsExpired(ch),weekStart=shift(today(),-((fromKey(today()).getDay()+6)%7)),weekStats=challengeRangeStats(ch,weekStart,shift(weekStart,6)),monthStart=today().slice(0,7)+"-01",monthEnd=shift(monthStart,new Date(fromKey(monthStart).getFullYear(),fromKey(monthStart).getMonth()+1,0,12).getDate()-1),monthStats=challengeRangeStats(ch,monthStart,monthEnd);
  const statusSummary=stats.total?stats.done+"/"+stats.total:"—",allCalendarEnd=challengeCalendarMarkup(ch,expanded);
  let actions="";
  if(ch.status==="paused")actions+='<button class="primary full" data-challenge-resume>Продолжить челлендж</button>';
