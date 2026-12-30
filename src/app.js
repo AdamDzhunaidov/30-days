@@ -1401,7 +1401,7 @@ function openMetricEditor(id=null){
  el.querySelectorAll("[data-metric-color]").forEach(button=>button.onclick=()=>{color.value=button.dataset.metricColor;el.querySelectorAll("[data-metric-color]").forEach(choice=>{const selected=choice===button;choice.classList.toggle("is-selected",selected);choice.setAttribute("aria-pressed",String(selected))})});
  saveButton.onclick=async()=>{
   const name=title.value.trim();if(!name){error.textContent="Укажи название показателя.";error.hidden=false;title.focus();return}
-  const next=JSON.parse(JSON.stringify(db.metricDefinitions||[])),updated={...item,title:name,icon:icon.value.trim()||"✦",color:normaliseMetricColor(color.value),type:type.value,unit:unit.value.trim(),mode:mode.value,durationFormat:duration.value,options:options.value.split(",").map(value=>value.trim()).filter(Boolean).slice(0,12),visible:true};
+  const next=JSON.parse(JSON.stringify(db.metricDefinitions||[])),updated={...item,title:name,icon:icon.value.trim()||"✦",color:normaliseMetricColor(color.value),type:type.value,unit:["number","scale"].includes(type.value)?unit.value.trim():"",mode:mode.value,durationFormat:duration.value,options:options.value.split(",").map(value=>value.trim()).filter(Boolean).slice(0,12),visible:true};
   if(updated.type==="choice"&&!updated.options.length){error.textContent="Добавь хотя бы один вариант выбора через запятую.";error.hidden=false;options.focus();return}
   if(current){const index=next.findIndex(entry=>entry.id===id);if(index<0)return;next[index]=updated}
   else{if(next.length>=60){error.textContent="Достигнут лимит в 60 показателей.";error.hidden=false;return}next.push(updated)}
@@ -1470,9 +1470,11 @@ function showDayReport(day){
  const customMetricRows=visibleMetrics.filter(def=>!["sleep","calories","protein","steps","workout","screenTime","scrolling","prayers","quran","energy"].includes(def.id)).map(def=>{
   let value=String(day.metrics?.[def.id]??"").trim();
   if(def.type==="duration"&&value){const minutes=parseDurationMinutes(value);value=minutes!==""?minutes+" мин":value}
+  if(def.type==="reading"){const parts=[];if(def.mode==="pages"||def.mode==="both"){const pages=String(day.metrics?.[def.id]??"").trim();if(pages)parts.push(pages+" стр.")}if(def.mode==="time"||def.mode==="both"){const minutes=parseDurationMinutes(day.metrics?.[def.id+"Minutes"]);if(minutes!=="")parts.push(minutes+" мин")}value=parts.join(" · ")}
   if(def.type==="interval"&&value){const interval=parseSleepMetric(value);value=interval.start&&interval.end?interval.start+" — "+interval.end:value}
   if(def.type==="checkbox")value=value==="1"?"Да":value?"Нет":"";
-  if(value)return '<div class="day-report-answer"><strong>'+esc(def.title)+'</strong><p>'+esc(value+(def.unit?" "+def.unit:""))+'</p></div>';
+  const unit=def.type==="number"||def.type==="scale"?def.unit:"";
+  if(value)return '<div class="day-report-answer"><strong>'+esc(def.title)+'</strong><p>'+esc(value+(unit?" "+unit:""))+'</p></div>';
   return "";
  }).join("");
  const customMetricsMarkup=customMetricRows?'<section class="day-report-reflections"><h3>Другие показатели</h3>'+customMetricRows+'</section>':'';
