@@ -19,7 +19,7 @@ function applyTheme(preference=readThemePreference()){
  document.documentElement.dataset.theme=value;
  const dark=value==="dark"||(value==="system"&&(typeof window.matchMedia!=="function"||window.matchMedia("(prefers-color-scheme: dark)").matches));
  const meta=document.querySelector('meta[name="theme-color"]');
- if(meta)meta.setAttribute("content",dark?"#15191F":"#F3F6F8");
+ if(meta)meta.setAttribute("content",dark?"#101B2A":"#F3F6F8");
  applyWallpaperLayer();
 }
 applyTheme();

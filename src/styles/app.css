@@ -519,13 +519,23 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 .metric-legacy-note{display:block;margin-top:8px;color:var(--muted-2);font-size:9px;line-height:1.4}
 
 /* v0.42 — Aurora Experience */
-:root:not([data-theme="light"]){
+:root[data-theme="dark"]{
  --bg:#101B2A;--panel:#18283A;--panel2:#22364A;--line:#3A5065;--line-soft:#2C4054;--line-strong:#536A80;
  --text:#F4F7FB;--muted:#AFBECC;--muted-2:#8599AA;--muted-3:#70869A;
  --accent:#45CEAF;--accent-strong:#2BAD93;--accent2:#204F4A;--accent-ink:#08231F;--accent-glow:rgba(69,206,175,.15);
  --panel-active:#2A4358;--panel-deep:#122133;--nav-bg:rgba(16,27,42,.94);--overlay-backdrop:rgba(5,10,20,.68);
  --warning:#F0BD76;--danger:#F09A9E;--danger-text:#F09A9E;--success-bg:#1D514A;--success-border:#3D9D88;--success-text:#95E8D0;--success-ink:#F0FFF9;
  --aurora-violet:#9788EB;--aurora-blue:#78BDE7;--aurora-amber:#EAB16E;--aurora-coral:#E68E9A;
+}
+@media(prefers-color-scheme:dark){
+ :root[data-theme="system"]{
+  --bg:#101B2A;--panel:#18283A;--panel2:#22364A;--line:#3A5065;--line-soft:#2C4054;--line-strong:#536A80;
+  --text:#F4F7FB;--muted:#AFBECC;--muted-2:#8599AA;--muted-3:#70869A;
+  --accent:#45CEAF;--accent-strong:#2BAD93;--accent2:#204F4A;--accent-ink:#08231F;--accent-glow:rgba(69,206,175,.15);
+  --panel-active:#2A4358;--panel-deep:#122133;--nav-bg:rgba(16,27,42,.94);--overlay-backdrop:rgba(5,10,20,.68);
+  --warning:#F0BD76;--danger:#F09A9E;--danger-text:#F09A9E;--success-bg:#1D514A;--success-border:#3D9D88;--success-text:#95E8D0;--success-ink:#F0FFF9;
+  --aurora-violet:#9788EB;--aurora-blue:#78BDE7;--aurora-amber:#EAB16E;--aurora-coral:#E68E9A;
+ }
 }
 :root[data-theme="light"]{--aurora-violet:#7667C8;--aurora-blue:#438AB9;--aurora-amber:#AE742E;--aurora-coral:#B95D6A}
 .modal-back{backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px)}
@@ -562,8 +572,8 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 .modal .task-extra-details>summary{min-height:43px}
 .modal .task-studio-actions{background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 0%,transparent),var(--panel) 26%)}
 /* Daily Metrics — number entry instead of increment controls */
-.metrics-content .metric-numeric-card,.metrics-content .metric-workout-card,.metrics-content .metric-screen-time-card{padding:8px 0!important;border:0;background:transparent}
-.metrics-content .metric-numeric-card{border-bottom:1px solid var(--line-soft)}
+.metrics-panel .metric-numeric-card,.metrics-panel .metric-workout-card,.metrics-panel .metric-screen-time-card{padding:8px 0!important;border:0;background:transparent}
+.metrics-panel .metric-numeric-card{border-bottom:1px solid var(--line-soft)}
 .metric-direct-entry{display:flex;align-items:baseline;gap:8px;min-width:0;padding:2px 0 6px}
 .metric-direct-input{width:100%;min-width:0;max-width:100%;height:43px;padding:3px 0;border:0;border-bottom:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));border-radius:0;background:transparent;color:var(--text);font-size:27px;font-weight:780;letter-spacing:-.04em;font-variant-numeric:tabular-nums;outline:0;appearance:textfield;-moz-appearance:textfield}
 .metric-direct-input:focus{border-bottom:2px solid var(--accent);box-shadow:none}
@@ -572,8 +582,8 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 .metric-workout-select{display:block;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line-soft);border-radius:11px;background:color-mix(in srgb,var(--panel2) 90%,var(--aurora-blue) 10%);color:var(--text);font-size:14px}
 .metric-workout-note{display:block;width:100%;min-height:38px;margin-top:8px;padding:7px 2px;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;background:transparent;color:var(--text);font-size:12px}
 .metric-workout-note::placeholder{color:var(--muted-2)}
-.metrics-content .metric-workout-card .metric-card-heading{margin-bottom:8px}
-.metrics-content .metric-screen-time-card{border-bottom:1px solid var(--line-soft)}
+.metrics-panel .metric-workout-card .metric-card-heading{margin-bottom:8px}
+.metrics-panel .metric-screen-time-card{border-bottom:1px solid var(--line-soft)}
 .screen-time-inputs{gap:14px}
 .screen-time-inputs input{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;font-size:21px;font-weight:700}
 .prayer-toggles{gap:4px}
@@ -646,3 +656,7 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 .day-report-answer p{margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:520px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:370px){.modal .task-icon-grid{grid-template-columns:repeat(6,minmax(0,1fr))}.reflection-setting-actions .mini{padding:5px}.reflection-item-heading small{font-size:8px}}
+
+@media(prefers-color-scheme:light){
+ :root[data-theme="system"]{--aurora-violet:#7667C8;--aurora-blue:#438AB9;--aurora-amber:#AE742E;--aurora-coral:#B95D6A}
+}
