@@ -6,7 +6,10 @@ function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0
 function fromKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d,12)}
 function shift(k,n){const d=fromKey(k);d.setDate(d.getDate()+n);return dateKey(d)}
 function monthKey(k){return k.slice(0,7)}
-const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=7;let db=emptyDB(),idb=null,storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today()),selectedChallengeId=null,challengeCalendarExpanded=false;
+const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=7;
+const BACKGROUND_DB_NAME="30days-assets",BACKGROUND_PREF_KEY="30days-background-settings-v1",BACKGROUND_FALLBACK_KEY="30days-background-image-v1";
+const CHALLENGE_DEMO_KEY="30days-challenge-demo-hidden-v1";
+let db=emptyDB(),idb=null,backgroundDB=null,backgroundObjectUrl=null,backgroundSettings={mode:"none",preset:"aurora",dim:62},storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today()),selectedChallengeId=null,challengeCalendarExpanded=false;
 const app=document.querySelector("#app");let detailsOpen={metrics:false,reflection:false};
 const THEME_STORAGE_KEY="30days-theme";
 const THEME_VALUES=["system","light","dark"];
@@ -17,6 +20,7 @@ function applyTheme(preference=readThemePreference()){
  const dark=value==="dark"||(value==="system"&&(typeof window.matchMedia!=="function"||window.matchMedia("(prefers-color-scheme: dark)").matches));
  const meta=document.querySelector('meta[name="theme-color"]');
  if(meta)meta.setAttribute("content",dark?"#15191F":"#F3F6F8");
+ applyWallpaperLayer();
 }
 applyTheme();
 if(typeof window.matchMedia==="function"){
@@ -170,7 +174,172 @@ function migrateData(source){
  migrateChallengeAndHabitData(data);data.schemaVersion=CURRENT_SCHEMA_VERSION;return data;
 }
 function loadLegacy(){try{const v=JSON.parse(localStorage.getItem(key));return v&&typeof v==="object"?v:emptyDB()}catch{return emptyDB()}}
-function openDB(){return new Promise((resolve,reject)=>{if(!("indexedDB"in window)){reject(new Error("IndexedDB недоступен"));return}const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains("state"))r.result.createObjectStore("state")};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+
+const WALLPAPER_PRESETS={
+ aurora:"radial-gradient(ellipse at 18% 18%,rgba(36,190,160,.42),transparent 42%),radial-gradient(ellipse at 82% 28%,rgba(91,105,218,.36),transparent 44%),linear-gradient(145deg,#101C28,#172B36 55%,#111923)",
+ ocean:"radial-gradient(ellipse at 20% 20%,rgba(37,148,190,.48),transparent 46%),radial-gradient(ellipse at 80% 75%,rgba(28,112,150,.36),transparent 44%),linear-gradient(145deg,#101E2B,#142F3D)",
+ violet:"radial-gradient(ellipse at 18% 20%,rgba(150,112,216,.42),transparent 46%),radial-gradient(ellipse at 85% 72%,rgba(78,75,161,.38),transparent 45%),linear-gradient(145deg,#171726,#26223B)",
+ ember:"radial-gradient(ellipse at 15% 15%,rgba(213,132,79,.4),transparent 44%),radial-gradient(ellipse at 80% 75%,rgba(158,75,86,.35),transparent 45%),linear-gradient(145deg,#241A1C,#302329)",
+ graphite:"radial-gradient(ellipse at 50% 0%,rgba(111,133,145,.24),transparent 52%),linear-gradient(145deg,#121A20,#202A32)"
+};
+function normaliseBackgroundSettings(source){
+ const value=isRecord(source)?source:{},mode=["none","preset","image"].includes(value.mode)?value.mode:"none";
+ const preset=Object.prototype.hasOwnProperty.call(WALLPAPER_PRESETS,value.preset)?value.preset:"aurora";
+ const dim=Number.isFinite(Number(value.dim))?Math.max(20,Math.min(85,Math.round(Number(value.dim)))):62;
+ return{mode,preset,dim};
+}
+function readBackgroundSettings(){
+ try{return normaliseBackgroundSettings(JSON.parse(localStorage.getItem(BACKGROUND_PREF_KEY)||"{}"))}
+ catch{return{mode:"none",preset:"aurora",dim:62}}
+}
+function saveBackgroundSettings(){
+ backgroundSettings=normaliseBackgroundSettings(backgroundSettings);
+ localStorage.setItem(BACKGROUND_PREF_KEY,JSON.stringify(backgroundSettings));
+}
+function applyWallpaperLayer(){
+ const mode=backgroundSettings.mode;
+ let layer="none";
+ if(mode==="preset")layer=WALLPAPER_PRESETS[backgroundSettings.preset]||WALLPAPER_PRESETS.aurora;
+ else if(mode==="image"&&backgroundObjectUrl)layer='url("'+backgroundObjectUrl+'")';
+ const root=document.documentElement;
+ root.classList.toggle("has-wallpaper",mode!=="none"&&(mode!=="image"||!!backgroundObjectUrl));
+ root.style.setProperty("--app-wallpaper",layer);
+ root.style.setProperty("--wallpaper-dim",String(backgroundSettings.dim/100));
+ const theme=root.dataset.theme||"system";
+ const light=theme==="light"||(theme==="system"&&typeof matchMedia==="function"&&matchMedia("(prefers-color-scheme: light)").matches);
+ root.style.setProperty("--wallpaper-overlay",light?"rgba(244,247,250,"+(backgroundSettings.dim/100)+")":"rgba(8,14,20,"+(backgroundSettings.dim/100)+")");
+}
+function openBackgroundDB(){
+ return new Promise((resolve,reject)=>{
+  if(!("indexedDB"in window)){reject(new Error("IndexedDB недоступна"));return}
+  const request=indexedDB.open(BACKGROUND_DB_NAME,1);
+  request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("assets"))request.result.createObjectStore("assets")};
+  request.onsuccess=()=>{backgroundDB=request.result;backgroundDB.onversionchange=()=>backgroundDB.close();resolve(backgroundDB)};
+  request.onerror=()=>reject(request.error||new Error("Не удалось открыть хранилище фона"));
+ });
+}
+function readBackgroundBlobFromDB(){
+ if(!backgroundDB)return Promise.resolve(null);
+ return new Promise((resolve,reject)=>{
+  const transaction=backgroundDB.transaction("assets","readonly"),request=transaction.objectStore("assets").get("wallpaper");
+  request.onsuccess=()=>resolve(request.result instanceof Blob?request.result:null);
+  request.onerror=()=>reject(request.error||new Error("Не удалось прочитать изображение"));
+ });
+}
+function writeBackgroundBlobToDB(blob){
+ if(!backgroundDB)return Promise.reject(new Error("Локальное хранилище изображений недоступно"));
+ return new Promise((resolve,reject)=>{
+  const transaction=backgroundDB.transaction("assets","readwrite");
+  transaction.objectStore("assets").put(blob,"wallpaper");
+  transaction.oncomplete=resolve;transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error);
+ });
+}
+function deleteBackgroundBlobFromDB(){
+ if(!backgroundDB)return Promise.resolve();
+ return new Promise((resolve,reject)=>{
+  const transaction=backgroundDB.transaction("assets","readwrite");
+  transaction.objectStore("assets").delete("wallpaper");
+  transaction.oncomplete=resolve;transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error);
+ });
+}
+function blobToDataUrl(blob){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(reader.error||new Error("Не удалось подготовить изображение"));
+  reader.readAsDataURL(blob);
+ });
+}
+async function dataUrlToBlob(value){
+ const response=await fetch(value);if(!response.ok)throw new Error("Не удалось прочитать изображение из резервной копии");
+ const blob=await response.blob();if(!blob.type.startsWith("image/"))throw new Error("Файл фона имеет неподдерживаемый формат");
+ return blob;
+}
+async function readBackgroundBlob(){
+ try{if(backgroundDB){const blob=await readBackgroundBlobFromDB();if(blob)return blob}}
+ catch(error){console.warn("Не удалось прочитать фон из IndexedDB.",error)}
+ try{const fallback=localStorage.getItem(BACKGROUND_FALLBACK_KEY);return fallback?await dataUrlToBlob(fallback):null}
+ catch(error){console.warn("Не удалось прочитать резервный локальный фон.",error);return null}
+}
+async function storeBackgroundBlob(blob){
+ if(backgroundDB){
+  await writeBackgroundBlobToDB(blob);
+  try{localStorage.removeItem(BACKGROUND_FALLBACK_KEY)}catch{}
+  return;
+ }
+ const dataUrl=await blobToDataUrl(blob);
+ try{localStorage.setItem(BACKGROUND_FALLBACK_KEY,dataUrl)}
+ catch(error){throw new Error("Браузер не смог сохранить изображение. Выбери файл меньшего размера.")}
+}
+async function removeStoredBackground(){
+ if(backgroundDB)await deleteBackgroundBlobFromDB();
+ try{localStorage.removeItem(BACKGROUND_FALLBACK_KEY)}catch{}
+ if(backgroundObjectUrl){URL.revokeObjectURL(backgroundObjectUrl);backgroundObjectUrl=null}
+}
+async function compressBackgroundImage(file){
+ if(!file||!String(file.type||"").startsWith("image/"))throw new Error("Выбери изображение в формате JPG, PNG или WebP.");
+ if(file.size>30*1024*1024)throw new Error("Файл слишком большой. Максимальный исходный размер — 30 МБ.");
+ const source=URL.createObjectURL(file);
+ try{
+  const image=await new Promise((resolve,reject)=>{
+   const element=new Image();element.onload=()=>resolve(element);element.onerror=()=>reject(new Error("Не удалось открыть изображение. Попробуй JPG или PNG."));
+   element.src=source;
+  });
+  const maxEdge=1800,scale=Math.min(1,maxEdge/Math.max(image.naturalWidth||image.width,image.naturalHeight||image.height));
+  const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round((image.naturalWidth||image.width)*scale));canvas.height=Math.max(1,Math.round((image.naturalHeight||image.height)*scale));
+  const context=canvas.getContext("2d");if(!context)throw new Error("Не удалось подготовить изображение");
+  context.drawImage(image,0,0,canvas.width,canvas.height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.84));
+  if(!blob)throw new Error("Не удалось сжать изображение. Попробуй другой файл.");
+  return blob;
+ }finally{URL.revokeObjectURL(source)}
+}
+async function initBackgroundStorage(){
+ backgroundSettings=readBackgroundSettings();
+ try{await openBackgroundDB()}catch(error){backgroundDB=null;console.warn("Для фона используется резервное локальное хранилище.",error)}
+ const blob=await readBackgroundBlob();
+ if(blob){
+  if(backgroundObjectUrl)URL.revokeObjectURL(backgroundObjectUrl);
+  backgroundObjectUrl=URL.createObjectURL(blob);
+  if(backgroundSettings.mode==="none")backgroundSettings.mode="image";
+ }else if(backgroundSettings.mode==="image"){
+  backgroundSettings.mode="none";try{saveBackgroundSettings()}catch{}
+ }
+ applyWallpaperLayer();
+}
+async function setBackgroundImage(file){
+ const blob=await compressBackgroundImage(file);
+ await storeBackgroundBlob(blob);
+ if(backgroundObjectUrl)URL.revokeObjectURL(backgroundObjectUrl);
+ backgroundObjectUrl=URL.createObjectURL(blob);
+ backgroundSettings.mode="image";saveBackgroundSettings();applyWallpaperLayer();
+}
+async function getBackgroundBackupData(){
+ const appearance={theme:readThemePreference(),background:normaliseBackgroundSettings(backgroundSettings),backgroundDataUrl:null};
+ if(appearance.background.mode==="image"){
+  const blob=await readBackgroundBlob();
+  if(blob)appearance.backgroundDataUrl=await blobToDataUrl(blob);
+  else appearance.background={...appearance.background,mode:"none"};
+ }
+ return appearance;
+}
+async function restoreBackgroundFromBackup(appearance){
+ if(!isRecord(appearance))return;
+ if(THEME_VALUES.includes(appearance.theme)){
+  try{localStorage.setItem(THEME_STORAGE_KEY,appearance.theme)}catch{}
+  applyTheme(appearance.theme);
+ }
+ const next=normaliseBackgroundSettings(appearance.background);
+ if(next.mode==="image"&&typeof appearance.backgroundDataUrl==="string"&&appearance.backgroundDataUrl.length<9*1024*1024){
+  const blob=await dataUrlToBlob(appearance.backgroundDataUrl);
+  await storeBackgroundBlob(blob);
+  if(backgroundObjectUrl)URL.revokeObjectURL(backgroundObjectUrl);
+  backgroundObjectUrl=URL.createObjectURL(blob);
+ }else{
+  if(next.mode==="image")next.mode="none";
+  await removeStoredBackground();
+ }
+ backgroundSettings=next;saveBackgroundSettings();applyWallpaperLayer();
+}
+
 function writeDB(v){return new Promise((resolve,reject)=>{if(!idb){try{localStorage.setItem(key,JSON.stringify(v));resolve()}catch(e){reject(e)}return}const tx=idb.transaction("state","readwrite");tx.objectStore("state").put(v,"main");tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
 async function initStorage(){
  let stored=null;
@@ -203,7 +372,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.39</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div><div class="eyebrow">'+esc(sub)+'</div><h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.40</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
 function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -312,76 +481,128 @@ function challengeRangeStats(ch,rangeStart,rangeEnd){
  const weekly=normaliseSchedule(challengeScheduleForDate(ch,observedTo)).type==="weekly";
  return{total,done,missed,skipped,pending:Math.max(0,total-done-missed-skipped),remaining:weekly?Math.max(0,total-done):Math.max(0,total-done-missed-skipped),percentage:total?Math.round(Math.min(done,total)/total*100):null};
 }
-function challengeColorValue(color){return({teal:"#43c8ae",blue:"#6fa8ee",amber:"#e5b46d",violet:"#aa93e8",coral:"#e88d83"})[color]||"#43c8ae"}
+function challengeColorValue(color){return({teal:"#38BFA5",blue:"#6FADEB",amber:"#E7B56D",violet:"#A88AE8",coral:"#EA887E"})[color]||"#38BFA5"}
+function challengeDemoHidden(){try{return localStorage.getItem(CHALLENGE_DEMO_KEY)==="1"}catch{return false}}
+function hideChallengeDemo(){try{localStorage.setItem(CHALLENGE_DEMO_KEY,"1")}catch{}}
+function challengeDemoDotsMarkup(){return Array.from({length:39},(_,index)=>'<span class="challenge-demo-dot '+(index<36?"is-done":"is-pending")+'" aria-hidden="true"></span>').join("")}
+function challengeDemoCard(){return '<section class="challenge-demo-card" style="--challenge-accent:#38BFA5"><div class="challenge-demo-top"><span class="challenge-demo-label">ПРИМЕР · НЕ ВЛИЯЕТ НА ТВОЮ СТАТИСТИКУ</span><span class="challenge-demo-icon">💪</span></div><h2>90 дней тренировок</h2><p>Три тренировки каждую неделю. Постепенно формируем устойчивую привычку.</p><div class="challenge-demo-stats"><div><strong>92%</strong><small>прогресс</small></div><div><strong>36 / 39</strong><small>тренировок</small></div><div><strong>3</strong><small>осталось</small></div></div><div class="challenge-demo-progress"><span></span></div><div class="challenge-demo-dots">'+challengeDemoDotsMarkup()+'</div><div class="challenge-demo-actions"><button type="button" class="primary" data-challenge-demo-open>Посмотреть пример</button><button type="button" class="secondary" data-challenge-demo-dismiss>Убрать пример</button></div></section>'}
+function openChallengeDemoPreview(){
+ const el=modal('<div class="challenge-demo-preview"><span class="challenge-demo-label">ДЕМОНСТРАЦИОННЫЙ ЧЕЛЛЕНДЖ</span><h2>90 дней тренировок</h2><p class="subtle">Пример того, как может выглядеть твоя цель после нескольких недель регулярной работы.</p><div class="challenge-demo-preview-hero"><span>💪</span><div><strong>36 из 39</strong><small>тренировок выполнено</small></div><b>92%</b></div><div class="challenge-demo-stats"><div><strong>90</strong><small>дней</small></div><div><strong>3</strong><small>раза в неделю</small></div><div><strong>13</strong><small>недель</small></div></div><h3>Прогресс по тренировкам</h3><div class="challenge-demo-dots">'+challengeDemoDotsMarkup()+'</div><p class="subtle">36 отметок выполнено, 3 ещё впереди. Это только пример: он не сохраняется в календаре и не участвует в твоей аналитике.</p><button class="primary full" type="button" data-demo-create-similar>Создать похожий челлендж</button><button class="secondary full" type="button" data-demo-close>Закрыть</button></div>');
+ el.querySelector("[data-demo-create-similar]").onclick=()=>{el.remove();openChallengeEditor(null,{name:"Тренировки",icon:"💪",description:"Три тренировки в неделю. Главное — регулярность и постепенный прогресс.",durationDays:90,color:"teal",schedule:{type:"weekly",timesPerWeek:3}})};
+ el.querySelector("[data-demo-close]").onclick=()=>el.remove();
+}
+
 function challengeCard(ch){
- const stats=challengeStats(ch),end=challengeEffectiveEndDate(ch),state=challengeStateLabel(ch),progress=stats.percentage===null?"—":stats.percentage+"%",ratio=stats.total?stats.done+"/"+stats.total:"Нет оценённых дней";
- return'<article class="challenge-card" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><button class="challenge-card-main" data-challenge-open="'+esc(ch.id)+'"><span class="challenge-card-icon">'+esc(ch.icon||"◷")+'</span><span class="challenge-card-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(state)+' · '+esc(habitScheduleText(challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate)))+'</small><small>'+fmt(ch.startDate,{day:"numeric",month:"short"})+' — '+fmt(end,{day:"numeric",month:"short",year:"numeric"})+'</small></span><span class="challenge-card-progress"><strong>'+progress+'</strong><small>'+ratio+'</small></span></button><div class="challenge-card-track"><i style="width:'+(stats.percentage||0)+'%"></i></div><div class="challenge-card-actions"><button class="mini" data-challenge-edit="'+esc(ch.id)+'">Настроить</button></div></article>';
+ const stats=challengeStats(ch),end=challengeEffectiveEndDate(ch),state=challengeStateLabel(ch),progress=stats.percentage===null?0:stats.percentage,ratio=stats.total?stats.done+" из "+stats.total:"Пока нет отметок";
+ const schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate);
+ return '<article class="challenge-card" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><button class="challenge-card-main" data-challenge-open="'+esc(ch.id)+'"><span class="challenge-card-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-card-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(state)+' · '+esc(habitScheduleText(schedule))+'</small><small>'+fmt(ch.startDate,{day:"numeric",month:"short"})+' — '+fmt(end,{day:"numeric",month:"short",year:"numeric"})+'</small></span><span class="challenge-card-progress"><strong>'+(stats.percentage===null?"—":stats.percentage+"%")+'</strong><small>'+esc(ratio)+'</small></span></button><div class="challenge-card-track"><i style="width:'+progress+'%"></i></div><div class="challenge-card-footer"><span>'+stats.pending+' осталось</span><button type="button" class="mini" data-challenge-edit="'+esc(ch.id)+'">Настроить</button></div></article>';
 }
 function analyticsChallengePanel(){
  const items=ensureChallengeList().filter(ch=>ch.status!=="archived"),active=items.filter(ch=>!["completed","archived"].includes(ch.status)),completed=items.filter(ch=>ch.status==="completed");
  const rows=items.slice(0,6).map(ch=>{
   const stats=challengeStats(ch),percentage=stats.percentage===null?"—":stats.percentage+"%";
-  return'<button class="analytics-challenge-row" data-analytics-challenge="'+esc(ch.id)+'"><span class="challenge-manager-icon">'+esc(ch.icon||"◷")+'</span><span class="challenge-manager-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(challengeStateLabel(ch))+'</small></span><strong>'+percentage+'</strong><small>'+stats.done+'/'+stats.total+'</small></button>';
+  return'<button class="analytics-challenge-row" data-analytics-challenge="'+esc(ch.id)+'"><span class="challenge-manager-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-manager-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(challengeStateLabel(ch))+'</small></span><strong>'+percentage+'</strong><small>'+stats.done+'/'+stats.total+'</small></button>';
  }).join("");
  return'<section class="panel"><div class="panel-heading"><h2>Челленджи</h2><span class="subtle">'+items.length+' всего</span></div><div class="stat-grid"><div><strong>'+active.length+'</strong><span>активных</span></div><div><strong>'+completed.length+'</strong><span>завершённых</span></div></div>'+(rows||'<p class="subtle">Пока нет челленджей. Создай первый в отдельном разделе.</p>')+'</section>';
 }
 function renderChallenge(){
  ensureChallengeList();
- const active=db.challenges.filter(ch=>!["archived","completed"].includes(ch.status)&&!challengeIsExpired(ch)),completed=db.challenges.filter(ch=>ch.status==="completed"||challengeIsExpired(ch)),archived=db.challenges.filter(ch=>ch.status==="archived");
- const content=items=>items.length?items.map(challengeCard).join(""):'<p class="subtle">Пока пусто.</p>';
- app.innerHTML='<main class="shell">'+header("Челленджи","30 DAYS")+'<section class="panel"><div class="panel-heading"><h2>Мои челленджи</h2><button class="mini" id="challenge-create">＋ Создать</button></div><p class="subtle">Можно вести несколько целей одновременно. Результаты можно исправлять в календаре.</p>'+content(active)+'</section>'+(completed.length?'<section class="panel"><h2>Завершённые</h2>'+content(completed)+'</section>':'')+(archived.length?'<section class="panel"><details class="challenge-archive"><summary>Архив · '+archived.length+'</summary>'+content(archived)+'</details></section>':'')+nav()+'</main>';
+ const active=db.challenges.filter(ch=>!["archived","completed"].includes(ch.status)&&!challengeIsExpired(ch));
+ const completed=db.challenges.filter(ch=>ch.status==="completed"||challengeIsExpired(ch));
+ const archived=db.challenges.filter(ch=>ch.status==="archived");
+ const hasReal=db.challenges.length>0,showDemo=!hasReal&&!challengeDemoHidden();
+ const content=items=>items.length?items.map(challengeCard).join(""):'<p class="subtle">Пока нет завершённых челленджей.</p>';
+ const emptyState='<section class="challenge-empty-state"><span class="challenge-empty-icon">✦</span><h2>Твоя следующая цель начинается здесь</h2><p>Выбери направление, задай срок и отмечай каждый шаг. Мы покажем, как меняется твой прогресс.</p><button class="primary" id="challenge-create-empty">＋ Создать первый челлендж</button></section>';
+ app.innerHTML='<main class="shell challenge-hub">'+header("Челленджи","GOALS & PROGRESS")+
+ '<section class="challenge-hub-hero"><div class="challenge-hub-kicker">CHALLENGE STUDIO</div><h2>Ставь цели.<br>Двигайся вперёд.</h2><p>Превращай намерения в последовательные действия. Маленький прогресс каждый день складывается в большой результат.</p><button class="challenge-create-cta" id="challenge-create">＋ Новый челлендж</button><span class="challenge-hub-orbit orbit-one"></span><span class="challenge-hub-orbit orbit-two"></span></section>'+
+ (showDemo?challengeDemoCard():active.length?'<section class="challenge-list-section"><div class="challenge-section-heading"><div><span class="challenge-section-kicker">ТВОИ ЦЕЛИ</span><h2>Активные челленджи</h2></div><span class="challenge-section-count">'+active.length+'</span></div>'+content(active)+'</section>':!hasReal?emptyState:'<section class="challenge-empty-state compact"><span class="challenge-empty-icon">✦</span><h2>Время для новой цели</h2><p>Создай следующий челлендж и продолжай свой путь.</p><button class="primary" id="challenge-create-empty">＋ Создать челлендж</button></section>')+
+ (completed.length?'<section class="challenge-list-section"><div class="challenge-section-heading"><div><span class="challenge-section-kicker">РЕЗУЛЬТАТЫ</span><h2>Завершённые</h2></div><span class="challenge-section-count">'+completed.length+'</span></div>'+content(completed)+'</section>':'')+
+ (archived.length?'<section class="challenge-list-section"><details class="challenge-archive"><summary><span>Архив</span><span class="challenge-section-count">'+archived.length+'</span></summary>'+content(archived)+'</details></section>':'')+nav()+'</main>';
  app.querySelector("#challenge-create").onclick=()=>openChallengeEditor(null);
+ app.querySelector("#challenge-create-empty")?.addEventListener("click",()=>openChallengeEditor(null));
+ app.querySelector("[data-challenge-demo-open]")?.addEventListener("click",openChallengeDemoPreview);
+ app.querySelector("[data-challenge-demo-dismiss]")?.addEventListener("click",()=>{hideChallengeDemo();renderChallenge()});
  app.querySelectorAll("[data-challenge-open]").forEach(button=>button.onclick=()=>{selectedChallengeId=button.dataset.challengeOpen;challengeCalendarExpanded=false;renderChallenge()});
  app.querySelectorAll("[data-challenge-edit]").forEach(button=>button.onclick=()=>openChallengeEditor(button.dataset.challengeEdit));
  bindNav();
 }
-function openChallengeEditor(id){
+function openChallengeEditor(id,seed={}){
  const existing=id?db.challenges.find(item=>item.id===id):null;
  if(id&&!existing)return;
- const ch=existing?JSON.parse(JSON.stringify(existing)):null;
- const schedule=normaliseSchedule(ch?.schedule),availableHabits=(db.habits||[]).filter(h=>h.active!==false&&h.status!=="archived");
+ const ch=existing?JSON.parse(JSON.stringify(existing)):null,initial=isRecord(seed)?seed:{};
+ const schedule=normaliseSchedule(ch?.schedule||initial.schedule),availableHabits=(db.habits||[]).filter(h=>h.active!==false&&h.status!=="archived");
  const weekdayNames=[{id:1,name:"Пн"},{id:2,name:"Вт"},{id:3,name:"Ср"},{id:4,name:"Чт"},{id:5,name:"Пт"},{id:6,name:"Сб"},{id:7,name:"Вс"}];
  const weekdayMarkup=weekdayNames.map(day=>'<label class="weekday-option"><input type="checkbox" data-challenge-weekday value="'+day.id+'" '+(schedule.weekdays.includes(day.id)?"checked":"")+'><span>'+day.name+'</span></label>').join("");
- const habitOptions=availableHabits.map(habit=>'<option value="'+esc(habit.id)+'" '+(ch?.linkedHabitId===habit.id?"selected":"")+'>'+esc(habit.icon+" "+habit.name)+'</option>').join("");
- const linkDisabled=!!ch;
- const linkedHabit=ch?.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const habitOptions=availableHabits.map(habit=>'<option value="'+esc(habit.id)+'" '+((ch?.linkedHabitId||initial.linkedHabitId)===habit.id?"selected":"")+'>'+esc(habit.icon+" "+habit.name)+'</option>').join("");
+ const linkDisabled=!!ch,linkedHabit=ch?.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const icons=["🎯","💪","🏃","🏋️","🚴","🧘","📚","📖","✍️","🧠","📵","🌙","🥗","🤲","💧","🛌","💻","☀️","⭐","✨","🎨","🧭","🧹","🌱"];
  const presets=[
-  {id:"workouts",name:"Тренировки",icon:"💪",description:"Три тренировки в неделю.",type:"weekly",times:3},
-  {id:"reading",name:"Ежедневное чтение",icon:"📖",description:"Читать каждый день.",type:"daily"},
-  {id:"focus",name:"Без развлекательного контента",icon:"📵",description:"Не смотреть развлекательный контент каждый день.",type:"daily"},
-  {id:"sleep",name:"Режим сна",icon:"🌙",description:"Соблюдать выбранное время сна каждый день.",type:"daily"},
-  {id:"nutrition",name:"Питание",icon:"🥗",description:"Следовать своему плану питания каждый день.",type:"daily"},
-  {id:"prayer",name:"Регулярные молитвы",icon:"🤲",description:"Соблюдать свой план молитв каждый день.",type:"daily"}
+  {id:"workouts",name:"Тренировки",icon:"💪",description:"Три тренировки в неделю. Главное — регулярность и постепенный прогресс.",type:"weekly",times:3,duration:90},
+  {id:"reading",name:"Ежедневное чтение",icon:"📖",description:"Читать каждый день хотя бы 20 минут.",type:"daily",duration:30},
+  {id:"focus",name:"Без развлекательного контента",icon:"📵",description:"Каждый день осознанно ограничивать развлекательный контент.",type:"daily",duration:30},
+  {id:"sleep",name:"Режим сна",icon:"🌙",description:"Соблюдать выбранное время сна каждый день.",type:"daily",duration:30},
+  {id:"nutrition",name:"Питание",icon:"🥗",description:"Следовать своему плану питания каждый день.",type:"daily",duration:30},
+  {id:"prayer",name:"Регулярные молитвы",icon:"🤲",description:"Соблюдать свой план молитв каждый день.",type:"daily",duration:30}
  ];
- const presetMarkup=!ch?'<details class="suggestions challenge-examples"><summary><span class="suggestions-mark">✦</span>Примеры целей</summary><div class="suggestion-list">'+presets.map(item=>'<button type="button" class="suggestion" data-challenge-preset="'+item.id+'"><span class="suggestion-icon">'+item.icon+'</span><span class="suggestion-name">'+item.name+'</span></button>').join("")+'</div></details>':"";
- const html='<h2>'+(ch?"Настроить челлендж":"Новый челлендж")+'</h2>'+
- '<div class="field"><label for="challenge-name">Название</label><input id="challenge-name" maxlength="80" value="'+esc(ch?.name||"")+'" placeholder="Например, 30 дней чтения"></div>'+
- '<div class="field"><label for="challenge-icon">Значок</label><input id="challenge-icon" maxlength="6" value="'+esc(ch?.icon||"◷")+'" placeholder="◷"></div>'+
- '<div class="field"><label for="challenge-description">Правила / описание</label><textarea id="challenge-description" rows="3" maxlength="1200" placeholder="Что именно считаем выполнением?">'+esc(ch?.description||"")+'</textarea></div>'+
- ''+presetMarkup+'<div class="field"><label for="challenge-duration">Продолжительность, дней</label><input id="challenge-duration" type="number" min="1" max="3650" step="1" value="'+(ch?.durationDays||30)+'"></div>'+
- '<div class="field"><label for="challenge-start">Дата начала</label><input id="challenge-start" type="date" value="'+esc(ch?.startDate||today())+'" '+(ch?"disabled":"")+'></div>'+
- '<div class="field"><label for="challenge-color">Цвет</label><select id="challenge-color">'+[["teal","Бирюзовый"],["blue","Синий"],["amber","Янтарный"],["violet","Фиолетовый"],["coral","Коралловый"]].map(([value,label])=>'<option value="'+value+'" '+((ch?.color||"teal")===value?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
- '<div class="field"><label for="challenge-link">Связать с постоянной привычкой</label><select id="challenge-link" '+(linkDisabled?"disabled":"")+'><option value="">Самостоятельный челлендж</option>'+habitOptions+'</select></div>'+
- (ch?.linkedHabitId?'<p class="subtle">Связь фиксирована: отметки и комментарии берутся из журнала привычки «'+esc(linkedHabit?.name||"архивная привычка")+'».</p>':'<p class="subtle">При привязке к привычке календарь и отметки будут общими. Повторных записей не создаётся.</p>')+
- '<div id="challenge-schedule-fields" '+(ch?.linkedHabitId?"hidden":"")+'><div class="field"><label for="challenge-schedule-type">Расписание</label><select id="challenge-schedule-type"><option value="daily" '+(schedule.type==="daily"?"selected":"")+'>Каждый день</option><option value="weekdays" '+(schedule.type==="weekdays"?"selected":"")+'>Выбранные дни недели</option><option value="weekly" '+(schedule.type==="weekly"?"selected":"")+'>Несколько раз в неделю</option></select></div><div class="field" id="challenge-weekdays-field" '+(schedule.type==="weekdays"?"":"hidden")+'><label>Дни недели</label><div class="weekday-options">'+weekdayMarkup+'</div></div><div class="field" id="challenge-times-field" '+(schedule.type==="weekly"?"":"hidden")+'><label for="challenge-times">Цель в неделю</label><input id="challenge-times" type="number" min="1" max="7" step="1" value="'+(schedule.timesPerWeek||3)+'"></div></div>'+
- '<p class="form-error" id="challenge-editor-error" role="alert" hidden></p><button class="primary" id="challenge-editor-save">Сохранить</button><button class="secondary" data-challenge-editor-close>Отмена</button>';
- const el=modal(html),type=el.querySelector("#challenge-schedule-type"),scheduleFields=el.querySelector("#challenge-schedule-fields"),weekdaysField=el.querySelector("#challenge-weekdays-field"),timesField=el.querySelector("#challenge-times-field"),link=el.querySelector("#challenge-link"),error=el.querySelector("#challenge-editor-error"),saveButton=el.querySelector("#challenge-editor-save");
- const syncSchedule=()=>{if(!type)return;weekdaysField.hidden=type.value!=="weekdays";timesField.hidden=type.value!=="weekly"};
+ const selectedIcon=ch?.icon||initial.icon||"🎯",selectedColor=ch?.color||initial.color||"teal",startValue=ch?.startDate||initial.startDate||today(),durationValue=ch?.durationDays||initial.durationDays||30;
+ const iconMarkup=icons.map(icon=>'<button type="button" class="challenge-icon-option '+(icon===selectedIcon?"is-selected":"")+'" data-challenge-icon="'+icon+'" aria-label="Значок '+icon+'" aria-pressed="'+(icon===selectedIcon)+'">'+icon+'</button>').join("");
+ const colors=[["teal","Бирюзовый"],["blue","Голубой"],["amber","Янтарный"],["violet","Фиолетовый"],["coral","Коралловый"]];
+ const colorMarkup=colors.map(([value,label])=>'<button type="button" class="challenge-color-option '+(value===selectedColor?"is-selected":"")+'" data-challenge-color="'+value+'" aria-label="'+label+'" aria-pressed="'+(value===selectedColor)+'" style="--swatch:'+challengeColorValue(value)+'"><span></span></button>').join("");
+ const presetMarkup=!ch?'<details class="challenge-presets"><summary><span class="challenge-presets-mark">✦</span><span><strong>Начать с готового примера</strong><small>Заполним основные параметры за тебя</small></span><span class="challenge-presets-chevron">⌄</span></summary><div class="challenge-preset-list">'+presets.map(item=>'<button type="button" class="challenge-preset" data-challenge-preset="'+item.id+'"><span>'+item.icon+'</span><span>'+item.name+'</span><b>›</b></button>').join("")+'</div></details>':"";
+ const durationPresets=[7,30,60,90].map(value=>'<button type="button" class="challenge-duration-preset '+(Number(durationValue)===value?"is-selected":"")+'" data-duration-preset="'+value+'">'+value+' дней</button>').join("");
+ const html='<div class="challenge-editor-heading"><span class="challenge-editor-kicker">CHALLENGE STUDIO</span><h2>'+(ch?"Настроить челлендж":"Создай свою цель")+'</h2><p>Простой план. Понятный срок. Видимый прогресс.</p></div>'+
+ '<div class="challenge-editor-preview" id="challenge-editor-preview" style="--challenge-accent:'+challengeColorValue(selectedColor)+'"><div class="challenge-editor-preview-top"><span>ТВОЯ НОВАЯ ЦЕЛЬ</span><span class="challenge-editor-preview-icon" id="challenge-preview-icon">'+esc(selectedIcon)+'</span></div><strong id="challenge-preview-name">'+esc(ch?.name||initial.name||"Название челленджа")+'</strong><p id="challenge-preview-description">'+esc(ch?.description||initial.description||"Каждый маленький шаг приближает к результату.")+'</p><div class="challenge-editor-preview-bottom"><span id="challenge-preview-duration">'+durationValue+' дней</span><span id="challenge-preview-frequency">'+esc(habitScheduleText(schedule))+'</span></div></div>'+
+ '<div class="challenge-editor-block"><div class="challenge-field-head"><label for="challenge-name">Название</label><button type="button" class="challenge-icon-picker" id="challenge-icon-open"><span id="challenge-icon-current">'+esc(selectedIcon)+'</span><small>Значок</small><b>⌄</b></button></div><input id="challenge-name" maxlength="80" value="'+esc(ch?.name||initial.name||"")+'" placeholder="Например, 90 дней тренировок"><input id="challenge-icon" type="hidden" value="'+esc(selectedIcon)+'"><div class="challenge-icon-grid" id="challenge-icon-grid" hidden>'+iconMarkup+'</div></div>'+
+ '<div class="challenge-editor-block"><label for="challenge-description">Правила и описание <span>необязательно</span></label><textarea id="challenge-description" rows="2" maxlength="1200" placeholder="Что именно считаем выполнением?">'+esc(ch?.description||initial.description||"")+'</textarea></div>'+
+ presetMarkup+
+ '<div class="challenge-editor-grid"><div class="challenge-editor-block"><label for="challenge-duration">Продолжительность</label><div class="challenge-duration-field"><input id="challenge-duration" type="number" min="1" max="3650" step="1" value="'+durationValue+'"><span>дней</span></div><div class="challenge-duration-presets">'+durationPresets+'</div></div><div class="challenge-editor-block"><label for="challenge-start">Дата начала</label><input id="challenge-start" type="date" value="'+esc(startValue)+'" '+(ch?"disabled":"")+'></div></div>'+
+ '<div class="challenge-editor-block"><label>Частота выполнения</label><select id="challenge-schedule-type" class="visually-hidden" aria-hidden="true"><option value="daily" '+(schedule.type==="daily"?"selected":"")+'>Каждый день</option><option value="weekdays" '+(schedule.type==="weekdays"?"selected":"")+'>Выбранные дни недели</option><option value="weekly" '+(schedule.type==="weekly"?"selected":"")+'>Несколько раз в неделю</option></select><div class="challenge-frequency-options" role="group" aria-label="Частота">'+[{value:"daily",label:"Каждый день"},{value:"weekdays",label:"По дням"},{value:"weekly",label:"Раз в неделю"}].map(item=>'<button type="button" class="challenge-frequency-option '+(schedule.type===item.value?"is-selected":"")+'" data-schedule-pick="'+item.value+'" aria-pressed="'+(schedule.type===item.value)+'">'+item.label+'</button>').join("")+'</div><div id="challenge-schedule-fields" '+(ch?.linkedHabitId?"hidden":"")+'><div class="challenge-weekdays-wrap" id="challenge-weekdays-field" '+(schedule.type==="weekdays"?"":"hidden")+'><label>Выбери дни недели</label><div class="weekday-options">'+weekdayMarkup+'</div></div><div class="challenge-weekly-target" id="challenge-times-field" '+(schedule.type==="weekly"?"":"hidden")+'><label for="challenge-times">Цель в неделю</label><div><input id="challenge-times" type="number" min="1" max="7" step="1" value="'+(schedule.timesPerWeek||3)+'"><span>раза</span></div></div></div></div>'+
+ '<div class="challenge-editor-block"><label>Цветовая тема</label><div class="challenge-color-options" role="group" aria-label="Цветовая тема">'+colorMarkup+'</div><p class="challenge-color-hint">Цвет выделяет карточку, прогресс и выполненные дни календаря. Статусы ошибок остаются красными.</p><select id="challenge-color" class="visually-hidden" aria-hidden="true">'+colors.map(([value,label])=>'<option value="'+value+'" '+(value===selectedColor?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
+ '<details class="challenge-advanced"><summary>Дополнительные настройки <span>Связь с привычкой</span><b>⌄</b></summary><div class="challenge-advanced-content"><label for="challenge-link">Связать с постоянной привычкой</label><select id="challenge-link" '+(linkDisabled?"disabled":"")+'><option value="">Самостоятельный челлендж</option>'+habitOptions+'</select><p class="subtle">'+(ch?.linkedHabitId?'Связь фиксирована: журнал и отметки общие с выбранной привычкой.':'При привязке календарь и отметки будут общими. Повторных записей не создаётся.')+'</p></div></details>'+
+ '<p class="form-error" id="challenge-editor-error" role="alert" hidden></p><button class="primary challenge-editor-save" id="challenge-editor-save">'+(ch?"Сохранить изменения":"Создать челлендж")+'</button><button class="secondary" data-challenge-editor-close>Отмена</button>';
+ const el=modal(html),type=el.querySelector("#challenge-schedule-type"),scheduleFields=el.querySelector("#challenge-schedule-fields"),weekdaysField=el.querySelector("#challenge-weekdays-field"),timesField=el.querySelector("#challenge-times-field"),link=el.querySelector("#challenge-link"),error=el.querySelector("#challenge-editor-error"),saveButton=el.querySelector("#challenge-editor-save"),iconInput=el.querySelector("#challenge-icon"),colorInput=el.querySelector("#challenge-color"),durationInput=el.querySelector("#challenge-duration");
+ const syncSchedule=()=>{
+  if(!type)return;
+  weekdaysField.hidden=type.value!=="weekdays";timesField.hidden=type.value!=="weekly";
+  el.querySelectorAll("[data-schedule-pick]").forEach(button=>{const selected=button.dataset.schedulePick===type.value;button.classList.toggle("is-selected",selected);button.setAttribute("aria-pressed",String(selected))});
+  const label=el.querySelector("#challenge-preview-frequency");if(label)label.textContent=habitScheduleText(normaliseSchedule({type:type.value,weekdays:Array.from(el.querySelectorAll("[data-challenge-weekday]:checked")).map(input=>Number(input.value)),timesPerWeek:Number(el.querySelector("#challenge-times")?.value||3)}));
+ };
+ const syncPreview=()=>{
+  const name=el.querySelector("#challenge-name").value.trim(),description=el.querySelector("#challenge-description").value.trim(),icon=iconInput.value||"🎯",color=colorInput.value;
+  el.querySelector("#challenge-preview-name").textContent=name||"Название челленджа";
+  el.querySelector("#challenge-preview-description").textContent=description||"Каждый маленький шаг приближает к результату.";
+  el.querySelector("#challenge-preview-icon").textContent=icon;el.querySelector("#challenge-icon-current").textContent=icon;
+  el.querySelector("#challenge-preview-duration").textContent=(durationInput.value||"30")+" дней";
+  el.querySelector("#challenge-editor-preview").style.setProperty("--challenge-accent",challengeColorValue(color));
+ };
  type?.addEventListener("change",syncSchedule);link.onchange=()=>{scheduleFields.hidden=!!link.value;};
+ el.querySelector("#challenge-icon-open").onclick=()=>{const grid=el.querySelector("#challenge-icon-grid");grid.hidden=!grid.hidden};
+ el.querySelectorAll("[data-challenge-icon]").forEach(button=>button.onclick=()=>{
+  iconInput.value=button.dataset.challengeIcon;el.querySelectorAll("[data-challenge-icon]").forEach(item=>item.classList.toggle("is-selected",item===button));el.querySelector("#challenge-icon-grid").hidden=true;syncPreview();
+ });
+ el.querySelectorAll("[data-challenge-color]").forEach(button=>button.onclick=()=>{
+  colorInput.value=button.dataset.challengeColor;el.querySelectorAll("[data-challenge-color]").forEach(item=>{const selected=item===button;item.classList.toggle("is-selected",selected);item.setAttribute("aria-pressed",String(selected))});syncPreview();
+ });
+ el.querySelectorAll("[data-schedule-pick]").forEach(button=>button.onclick=()=>{type.value=button.dataset.schedulePick;syncSchedule()});
+ el.querySelectorAll("[data-duration-preset]").forEach(button=>button.onclick=()=>{durationInput.value=button.dataset.durationPreset;el.querySelectorAll("[data-duration-preset]").forEach(item=>item.classList.toggle("is-selected",item===button));syncPreview()});
  el.querySelectorAll("[data-challenge-preset]").forEach(button=>button.onclick=()=>{
   const preset=presets.find(item=>item.id===button.dataset.challengePreset);if(!preset)return;
-  el.querySelector("#challenge-name").value=preset.name;
-  el.querySelector("#challenge-icon").value=preset.icon;
-  el.querySelector("#challenge-description").value=preset.description;
-  link.value="";scheduleFields.hidden=false;
-  if(type)type.value=preset.type;
+  el.querySelector("#challenge-name").value=preset.name;iconInput.value=preset.icon;el.querySelector("#challenge-description").value=preset.description;durationInput.value=String(preset.duration||30);
+  link.value="";scheduleFields.hidden=false;type.value=preset.type;
   el.querySelectorAll("[data-challenge-weekday]").forEach(input=>input.checked=false);
-  const times=el.querySelector("#challenge-times");if(times)times.value=String(preset.times||3);
-  syncSchedule();button.closest("details").open=false;
+  el.querySelector("#challenge-times").value=String(preset.times||3);
+  el.querySelectorAll("[data-challenge-icon]").forEach(item=>item.classList.toggle("is-selected",item.dataset.challengeIcon===preset.icon));
+  el.querySelector("#challenge-icon-grid").hidden=true;
+  el.querySelectorAll("[data-duration-preset]").forEach(item=>item.classList.toggle("is-selected",Number(item.dataset.durationPreset)===Number(preset.duration||30)));
+  syncSchedule();syncPreview();button.closest("details").open=false;
  });
+ ["#challenge-name","#challenge-description","#challenge-duration"].forEach(selector=>el.querySelector(selector).addEventListener("input",syncPreview));
+ el.querySelectorAll("[data-challenge-weekday]").forEach(input=>input.addEventListener("change",syncSchedule));
+ el.querySelector("#challenge-times")?.addEventListener("input",syncSchedule);
  el.querySelector("[data-challenge-editor-close]").onclick=()=>el.remove();
+ syncSchedule();syncPreview();
  saveButton.onclick=async()=>{
-  const name=el.querySelector("#challenge-name").value.trim(),startDate=ch?ch.startDate:el.querySelector("#challenge-start").value,durationDays=Number(el.querySelector("#challenge-duration").value),linkedHabitId=ch?ch.linkedHabitId:(link.value||null);
+  const name=el.querySelector("#challenge-name").value.trim(),startDate=ch?ch.startDate:el.querySelector("#challenge-start").value,durationDays=Number(durationInput.value),linkedHabitId=ch?ch.linkedHabitId:(link.value||null);
   if(!name){error.textContent="Введи название челленджа.";error.hidden=false;el.querySelector("#challenge-name").focus();return}
   if(!isValidDateKey(startDate)){error.textContent="Укажи корректную дату начала.";error.hidden=false;return}
   if(!Number.isInteger(durationDays)||durationDays<1||durationDays>3650){error.textContent="Продолжительность должна быть от 1 до 3650 дней.";error.hidden=false;return}
@@ -396,7 +617,7 @@ function openChallengeEditor(id){
    if(scheduleType==="weekly"&&(!Number.isInteger(times)||times<1||times>7)){error.textContent="Укажи цель от 1 до 7 раз в неделю.";error.hidden=false;return}
    nextSchedule=normaliseSchedule({type:scheduleType,weekdays:days,timesPerWeek:times});
   }
-  const timestamp=new Date().toISOString(),icon=el.querySelector("#challenge-icon").value.trim()||"◷",description=el.querySelector("#challenge-description").value.trim(),color=el.querySelector("#challenge-color").value;
+  const timestamp=new Date().toISOString(),icon=iconInput.value.trim()||"🎯",description=el.querySelector("#challenge-description").value.trim(),color=colorInput.value;
   const snapshot=JSON.parse(JSON.stringify(db.challenges||[]));
   if(ch){
    const index=db.challenges.findIndex(item=>item.id===ch.id),current=db.challenges[index];
@@ -411,10 +632,19 @@ function openChallengeEditor(id){
    db.challenges.push(next);selectedChallengeId=next.id;
   }
   saveButton.disabled=true;saveButton.textContent="Сохранение…";
-  try{await save(true);el.remove();challengeCalendarExpanded=false;renderChallenge()}
-  catch(saveError){db.challenges=snapshot;if(!ch)selectedChallengeId=null;error.textContent="Не удалось сохранить челлендж. Изменения отменены.";error.hidden=false;saveButton.disabled=false;saveButton.textContent="Сохранить";console.error(saveError)}
+  try{
+   await save(true);
+   if(!ch)hideChallengeDemo();
+   el.remove();challengeCalendarExpanded=false;renderChallenge();
+  }catch(saveError){
+   db.challenges=snapshot;if(!ch)selectedChallengeId=null;
+   error.textContent="Не удалось сохранить челлендж. Изменения отменены.";error.hidden=false;
+   saveButton.disabled=false;saveButton.textContent=ch?"Сохранить изменения":"Создать челлендж";
+   console.error(saveError);
+  }
  };
 }
+
 function openChallengeDay(ch,date){
  if(!challengeInRange(ch,date)||date>today())return;
  const initial=getChallengeEntry(ch,date),day=challengeDayNumber(ch,date),archived=ch.status==="archived";
@@ -460,7 +690,7 @@ async function renderChallengeDetail(ch){
  if(ch.status==="archived")actions+='<button class="primary full" data-challenge-unarchive>Вернуть в активные</button>';
  else actions+='<button class="secondary full" data-challenge-archive>В архив</button>';
  actions+='<button class="secondary full" data-challenge-duplicate>Создать копию</button><button class="secondary full" data-challenge-delete>Удалить челлендж</button>';
- app.innerHTML='<main class="shell"><div class="challenge-detail-toolbar"><button class="mini" data-challenge-back>‹ Все челленджи</button><button class="mini" data-challenge-edit="'+esc(ch.id)+'">Настроить</button></div>'+header((ch.icon||"◷")+" "+ch.name,"ЧЕЛЛЕНДЖ")+'<section class="panel challenge-overview" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><div class="challenge-overview-top"><div><span class="challenge-state">'+esc(state)+'</span><h2>'+esc(ch.name)+'</h2><p class="subtle">'+esc(habitScheduleText(schedule))+'</p></div><div class="challenge-count"><strong>'+stats.done+'</strong><span>/ '+stats.total+'</span></div></div><p class="subtle">'+fmt(ch.startDate,{day:"numeric",month:"long",year:"numeric"})+' — '+fmt(end,{day:"numeric",month:"long",year:"numeric"})+' · '+ch.durationDays+' активных дней</p>'+(ch.description?'<p>'+esc(ch.description)+'</p>':"")+(linked?'<p class="challenge-linked">Общий журнал с привычкой: <strong>'+esc(linked.icon+" "+linked.name)+'</strong>. Изменение отметки отражается в обоих разделах.</p>':"")+'<div class="challenge-progress"><div class="challenge-progress-track"><div style="width:'+(stats.percentage||0)+'%"></div></div><div class="challenge-progress-caption"><span>Выполнено '+stats.done+'</span><span>Цель '+stats.total+'</span></div></div><div class="stat-grid"><div><strong>'+stats.missed+'</strong><span>не выполнено</span></div><div><strong>'+stats.skipped+'</strong><span>пропущено</span></div><div><strong>'+stats.pending+'</strong><span>не отмечено</span></div><div><strong>'+((Number(stats.percentage)||0))+'%</strong><span>за весь срок</span></div></div><div class="habit-stats-grid challenge-period-grid"><div class="habit-stat"><strong>'+(weekStats.percentage===null?"—":weekStats.percentage+"%")+'</strong><span>Эта неделя</span><small>'+weekStats.done+'/'+weekStats.total+' к недельной цели</small></div><div class="habit-stat"><strong>'+(monthStats.percentage===null?"—":monthStats.percentage+"%")+'</strong><span>Этот месяц</span><small>'+monthStats.done+'/'+monthStats.total+' к цели</small></div></div></section><section class="panel"><div class="panel-heading"><h2>Календарь</h2>'+(expanded?'<button class="mini challenge-calendar-collapse" data-challenge-calendar-collapse>Свернуть</button>':'')+'</div><p class="subtle">'+(expanded?"Весь срок челленджа сгруппирован по месяцам.":"Первые 30 календарных дней. Открой полный календарь для всей истории.")+'</p>'+allCalendarEnd+(!expanded&&end>shift(ch.startDate,29)?'<button class="secondary full" data-challenge-calendar-expand>Показать весь календарь</button>':"")+'<div class="challenge-legend"><span><i class="legend-dot passed"></i> Выполнено</span><span><i class="legend-dot violation"></i> Не выполнено</span><span><i class="legend-dot skipped"></i> Пропущено</span><span><i class="legend-dot pending"></i> Не отмечено</span><span><i class="legend-dot paused"></i> Пауза</span><span><i class="legend-dot rest"></i> Вне расписания</span><span><i class="legend-dot future"></i> Будущий день</span></div></section>'+ (ended?'<section class="panel"><h2>Челлендж завершён</h2><p class="subtle">Срок завершён. История сохранена, прошлые отметки можно исправить.</p></section>':"")+'<section class="panel challenge-actions">'+actions+'</section>'+nav()+'</main>';
+ app.innerHTML='<main class="shell challenge-detail" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><div class="challenge-detail-toolbar"><button class="mini" data-challenge-back>‹ Все челленджи</button><button class="mini" data-challenge-edit="'+esc(ch.id)+'">Настроить</button></div>'+header("Твой прогресс","CHALLENGE")+'<section class="panel challenge-overview" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><div class="challenge-overview-top"><div class="challenge-overview-copy"><div class="challenge-detail-icon">'+esc(ch.icon||"🎯")+'</div><span class="challenge-state">'+esc(state)+'</span><h2>'+esc(ch.name)+'</h2><p class="subtle">'+esc(habitScheduleText(schedule))+'</p></div><div class="challenge-count" style="--progress-value:'+(stats.percentage||0)+'%"><strong>'+stats.done+'</strong><span>/ '+stats.total+'</span></div></div><p class="subtle">'+fmt(ch.startDate,{day:"numeric",month:"long",year:"numeric"})+' — '+fmt(end,{day:"numeric",month:"long",year:"numeric"})+' · '+ch.durationDays+' активных дней</p>'+(ch.description?'<p>'+esc(ch.description)+'</p>':"")+(linked?'<p class="challenge-linked">Общий журнал с привычкой: <strong>'+esc(linked.icon+" "+linked.name)+'</strong>. Изменение отметки отражается в обоих разделах.</p>':"")+'<div class="challenge-progress"><div class="challenge-progress-track"><div style="width:'+(stats.percentage||0)+'%"></div></div><div class="challenge-progress-caption"><span>Выполнено '+stats.done+'</span><span>Цель '+stats.total+'</span></div></div><div class="stat-grid"><div><strong>'+stats.missed+'</strong><span>не выполнено</span></div><div><strong>'+stats.skipped+'</strong><span>пропущено</span></div><div><strong>'+stats.pending+'</strong><span>не отмечено</span></div><div><strong>'+((Number(stats.percentage)||0))+'%</strong><span>за весь срок</span></div></div><div class="habit-stats-grid challenge-period-grid"><div class="habit-stat"><strong>'+(weekStats.percentage===null?"—":weekStats.percentage+"%")+'</strong><span>Эта неделя</span><small>'+weekStats.done+'/'+weekStats.total+' к недельной цели</small></div><div class="habit-stat"><strong>'+(monthStats.percentage===null?"—":monthStats.percentage+"%")+'</strong><span>Этот месяц</span><small>'+monthStats.done+'/'+monthStats.total+' к цели</small></div></div></section><section class="panel"><div class="panel-heading"><h2>Календарь</h2>'+(expanded?'<button class="mini challenge-calendar-collapse" data-challenge-calendar-collapse>Свернуть</button>':'')+'</div><p class="subtle">'+(expanded?"Весь срок челленджа сгруппирован по месяцам.":"Первые 30 календарных дней. Открой полный календарь для всей истории.")+'</p>'+allCalendarEnd+(!expanded&&end>shift(ch.startDate,29)?'<button class="secondary full" data-challenge-calendar-expand>Показать весь календарь</button>':"")+'<div class="challenge-legend"><span><i class="legend-dot passed"></i> Выполнено</span><span><i class="legend-dot violation"></i> Не выполнено</span><span><i class="legend-dot skipped"></i> Пропущено</span><span><i class="legend-dot pending"></i> Не отмечено</span><span><i class="legend-dot paused"></i> Пауза</span><span><i class="legend-dot rest"></i> Вне расписания</span><span><i class="legend-dot future"></i> Будущий день</span></div></section>'+ (ended?'<section class="panel"><h2>Челлендж завершён</h2><p class="subtle">Срок завершён. История сохранена, прошлые отметки можно исправить.</p></section>':"")+'<section class="panel challenge-actions">'+actions+'</section>'+nav()+'</main>';
  app.querySelector("[data-challenge-back]").onclick=()=>{selectedChallengeId=null;challengeCalendarExpanded=false;renderChallenge()};
  app.querySelector("[data-challenge-edit]").onclick=()=>openChallengeEditor(ch.id);
  app.querySelector("[data-challenge-calendar-expand]")?.addEventListener("click",()=>{challengeCalendarExpanded=true;renderChallengeDetail(ch)});
@@ -792,6 +1022,7 @@ async function resetPersonalData(){
   const write=saveQueue.catch(()=>{}).then(()=>writeDB(snapshot));saveQueue=write;
   await write;
   if(idb){try{localStorage.removeItem(key)}catch(error){console.warn("Не удалось удалить устаревшую локальную копию.",error)}}
+  try{localStorage.removeItem(CHALLENGE_DEMO_KEY)}catch{}
   selectedDate=today();screen="day";render();
   alert("Готово. 30 DAYS теперь настроено как при первом запуске.");
  }catch(error){
@@ -800,9 +1031,52 @@ async function resetPersonalData(){
   const resetButton=app.querySelector("#data-reset");if(resetButton){resetButton.disabled=false;resetButton.textContent="Сбросить мои данные"}
   alert("Не удалось завершить сброс. Прежние данные восстановлены в приложении: "+error.message);
  }
-}function renderSettings(){
+}
+function wallpaperPreviewStyle(){
+ const layer=backgroundSettings.mode==="image"&&backgroundObjectUrl?'url("'+backgroundObjectUrl+'")':backgroundSettings.mode==="preset"?(WALLPAPER_PRESETS[backgroundSettings.preset]||WALLPAPER_PRESETS.aurora):"linear-gradient(145deg,#1D242C,#111923)";
+ return "background-image:linear-gradient(rgba(8,14,20,"+(backgroundSettings.dim/100)+"),rgba(8,14,20,"+(backgroundSettings.dim/100)+")),"+layer;
+}
+function wallpaperSettingsMarkup(){
+ const presets=[["aurora","Северное сияние"],["ocean","Глубина"],["violet","Сумерки"],["ember","Тёплый свет"],["graphite","Графит"]];
+ return '<section class="panel wallpaper-settings"><div class="panel-heading"><h2>Фон приложения</h2><span class="appearance-kicker">Персонализация</span></div><p class="subtle">Задай настроение всему 30 DAYS. Фотографии и художественные фоны будут видны в ежедневнике, челленджах, аналитике и настройках.</p><div class="wallpaper-preview" id="wallpaper-preview" style="'+wallpaperPreviewStyle()+'"><span>30 DAYS</span><strong>'+(backgroundSettings.mode==="image"?"Твой фон":backgroundSettings.mode==="preset"?"Художественный фон":"Стандартный фон")+'</strong><small>Предпросмотр оформления</small></div><div class="wallpaper-presets">'+presets.map(([value,label])=>'<button type="button" class="wallpaper-preset '+(backgroundSettings.mode==="preset"&&backgroundSettings.preset===value?"is-selected":"")+'" data-wallpaper-preset="'+value+'" aria-pressed="'+(backgroundSettings.mode==="preset"&&backgroundSettings.preset===value)+'"><span class="wallpaper-swatch swatch-'+value+'"></span><small>'+label+'</small></button>').join("")+'</div><label class="file-button wallpaper-upload" for="wallpaper-file"><span>＋</span> Загрузить фотографию</label><input id="wallpaper-file" type="file" accept="image/*" hidden><div class="wallpaper-dim-row"><label for="wallpaper-dim">Затемнение фона</label><strong id="wallpaper-dim-value">'+backgroundSettings.dim+'%</strong></div><input id="wallpaper-dim" class="wallpaper-slider" type="range" min="20" max="85" step="1" value="'+backgroundSettings.dim+'"><div class="wallpaper-dim-labels"><small>Больше изображения</small><small>Выше контраст текста</small></div><button type="button" class="secondary full" id="wallpaper-clear" '+(backgroundSettings.mode==="none"?"disabled":"")+'>Вернуть стандартный фон</button><p class="subtle settings-save-status" id="wallpaper-status" role="status" aria-live="polite">Изображение сжимается и хранится локально на этом устройстве. Оно включается в резервную копию.</p></section>';
+}
+function bindWallpaperSettings(){
+ const status=app.querySelector("#wallpaper-status"),preview=app.querySelector("#wallpaper-preview"),fileInput=app.querySelector("#wallpaper-file"),slider=app.querySelector("#wallpaper-dim"),dimLabel=app.querySelector("#wallpaper-dim-value"),clear=app.querySelector("#wallpaper-clear");
+ const show=(message,isError=false)=>{status.textContent=message;status.classList.toggle("is-error",isError)};
+ const refresh=()=>{
+  if(preview)preview.style.backgroundImage=wallpaperPreviewStyle().replace(/^background-image:/,"");
+  if(dimLabel)dimLabel.textContent=backgroundSettings.dim+"%";
+  app.querySelectorAll("[data-wallpaper-preset]").forEach(button=>{
+   const selected=backgroundSettings.mode==="preset"&&backgroundSettings.preset===button.dataset.wallpaperPreset;
+   button.classList.toggle("is-selected",selected);button.setAttribute("aria-pressed",String(selected));
+  });
+  if(clear)clear.disabled=backgroundSettings.mode==="none";
+ };
+ app.querySelectorAll("[data-wallpaper-preset]").forEach(button=>button.onclick=()=>{
+  backgroundSettings.mode="preset";backgroundSettings.preset=button.dataset.wallpaperPreset;
+  try{saveBackgroundSettings();applyWallpaperLayer();refresh();show("Фон применён ко всему приложению.")}catch(error){show("Не удалось сохранить настройку фона.",true)}
+ });
+ slider.oninput=()=>{
+  backgroundSettings.dim=Number(slider.value);saveBackgroundSettings();applyWallpaperLayer();refresh();
+ };
+ fileInput.onchange=async()=>{
+  const file=fileInput.files?.[0];if(!file)return;
+  show("Подготавливаю изображение…");fileInput.disabled=true;
+  try{await setBackgroundImage(file);refresh();show("Фотография сохранена на этом устройстве и применена ко всему приложению.")}
+  catch(error){show(error.message||"Не удалось сохранить изображение.",true)}
+  finally{fileInput.disabled=false;fileInput.value=""}
+ };
+ clear.onclick=async()=>{
+  clear.disabled=true;show("Удаляю выбранный фон…");
+  try{await removeStoredBackground();backgroundSettings.mode="none";saveBackgroundSettings();applyWallpaperLayer();refresh();show("Стандартный фон восстановлен.")}
+  catch(error){show("Не удалось удалить фон. Попробуй ещё раз.",true);clear.disabled=false}
+ };
+ refresh();
+}
+
+function renderSettings(){
  app.innerHTML='<main class="shell">'+header("Настройки","30 DAYS")+
- '<section class="panel appearance-panel"><div class="panel-heading"><h2>Оформление</h2><span class="appearance-kicker">Внешний вид</span></div><p class="subtle">Выбери удобную тему. В системном режиме оформление автоматически меняется вместе с настройками устройства.</p><div class="appearance-options" role="group" aria-label="Тема оформления">'+[{value:"system",label:"Система",icon:"◐"},{value:"light",label:"Светлая",icon:"☀"},{value:"dark",label:"Тёмная",icon:"☾"}].map(item=>'<button type="button" class="appearance-choice" data-appearance-theme="'+item.value+'" aria-pressed="'+(readThemePreference()===item.value)+'"><span class="appearance-icon" aria-hidden="true">'+item.icon+'</span><span>'+item.label+'</span></button>').join("")+'</div></section>'+
+ '<section class="panel appearance-panel"><div class="panel-heading"><h2>Оформление</h2><span class="appearance-kicker">Внешний вид</span></div><p class="subtle">Выбери удобную тему. В системном режиме оформление автоматически меняется вместе с настройками устройства.</p><div class="appearance-options" role="group" aria-label="Тема оформления">'+[{value:"system",label:"Система",icon:"◐"},{value:"light",label:"Светлая",icon:"☀"},{value:"dark",label:"Тёмная",icon:"☾"}].map(item=>'<button type="button" class="appearance-choice" data-appearance-theme="'+item.value+'" aria-pressed="'+(readThemePreference()===item.value)+'"><span class="appearance-icon" aria-hidden="true">'+item.icon+'</span><span>'+item.label+'</span></button>').join("")+'</div></section>'+wallpaperSettingsMarkup()+
  '<section class="panel"><div class="panel-heading"><h2>Ключевые привычки</h2><label class="habit-switch"><input id="habits-enabled" type="checkbox" '+(db.habitsEnabled?'checked':'')+'><span>Включить на главном экране</span></label></div><p class="subtle">Постоянные привычки хранятся отдельно от шаблонов задач. У каждой есть собственная история.</p></section>'+
  '<section class="panel"><div class="panel-heading"><h2>Мои привычки</h2><button class="mini" id="habit-add">＋ Новая привычка</button></div><div id="habit-manager">'+habitManagerHTML()+'</div></section>'+
  '<section class="panel"><h2>Мой шаблон</h2><p class="subtle">Изменения применяются только к будущим дням. История не меняется.</p><div id="template-editor">'+templateHTML()+'</div></section>'+
@@ -821,7 +1095,7 @@ async function resetPersonalData(){
  });
  app.querySelector("#backup-export").onclick=exportBackup;
  app.querySelector("#data-reset").onclick=resetPersonalData;
- bindTemplate();bindHabitManager();
+ bindWallpaperSettings();bindTemplate();bindHabitManager();
  const habitsToggle=app.querySelector("#habits-enabled");
  habitsToggle.onchange=async event=>{
   const control=event.target,previous=db.habitsEnabled;
@@ -845,13 +1119,16 @@ async function resetPersonalData(){
   controls.forEach(control=>control.disabled=true);
   try{
    const raw=JSON.parse(await file.text()),data=await validateBackup(raw);
+   const restoredAppearance=isRecord(data.appearance)?data.appearance:null;
+   delete data.appearance;
    if(!confirm("Проверка резервной копии пройдена. Заменить текущие данные копией от "+(raw.createdAt||"неизвестной даты")+"?"))return;
    await saveQueue.catch(()=>{});
    db=data;ensureTemplate();
    const snapshot=JSON.parse(JSON.stringify(db));
    const write=saveQueue.catch(()=>{}).then(()=>writeDB(snapshot));saveQueue=write;
    await write;
-   render();alert("Данные успешно восстановлены.");
+   if(restoredAppearance){try{await restoreBackgroundFromBackup(restoredAppearance)}catch(appearanceError){console.warn("Не удалось восстановить фон из резервной копии.",appearanceError);alert("Данные восстановлены, но фон не удалось вернуть: "+appearanceError.message)}}
+   render();alert("Данные и доступные настройки успешно восстановлены.");
   }catch(error){
    db=previous;showStatus("Восстановление не выполнено. Текущие данные сохранены.",true);
    alert("Не удалось восстановить резервную копию: "+error.message);
@@ -1108,7 +1385,9 @@ async function hashBackupData(data){
 async function exportBackup(){
  try{
   await saveQueue;
-  const data=JSON.parse(JSON.stringify(db)),payload={app:"30 DAYS",backupVersion:2,checksumAlgorithm:"SHA-256",checksum:await hashBackupData(data),createdAt:new Date().toISOString(),data};
+  const data=JSON.parse(JSON.stringify(db));
+  data.appearance=await getBackgroundBackupData();
+  const payload={app:"30 DAYS",backupVersion:2,checksumAlgorithm:"SHA-256",checksum:await hashBackupData(data),createdAt:new Date().toISOString(),data};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=document.createElement("a");
   link.href=url;link.download="30-days-backup-"+today()+".json";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch(error){alert("Не удалось создать резервную копию: "+error.message)}
@@ -1120,6 +1399,12 @@ async function validateBackup(raw){
  if(version!==null&&![1,2].includes(version))throw new Error("Версия резервной копии не поддерживается.");
  const data=raw.data===undefined?raw:raw.data;
  if(!isRecord(data)||!isRecord(data.days))throw new Error("В резервной копии отсутствует корректный список дней.");
+ if(data.appearance!==undefined){
+  if(!isRecord(data.appearance))throw new Error("Настройки оформления в резервной копии повреждены.");
+  if(data.appearance.theme!==undefined&&!THEME_VALUES.includes(data.appearance.theme))throw new Error("В резервной копии указана неизвестная тема оформления.");
+  if(data.appearance.background!==undefined&&!isRecord(data.appearance.background))throw new Error("Настройки фона в резервной копии повреждены.");
+  if(data.appearance.backgroundDataUrl!==undefined&&data.appearance.backgroundDataUrl!==null&&(typeof data.appearance.backgroundDataUrl!=="string"||!/^data:image\/(jpeg|png|webp);base64,/i.test(data.appearance.backgroundDataUrl)||data.appearance.backgroundDataUrl.length>9*1024*1024))throw new Error("Изображение фона в резервной копии повреждено или слишком большое.");
+ }
  if(data.habits!==undefined&&!Array.isArray(data.habits))throw new Error("Список привычек повреждён.");
  if(data.templates!==undefined&&!Array.isArray(data.templates))throw new Error("Список шаблонов повреждён.");
  if(data.challenges!==undefined&&!Array.isArray(data.challenges))throw new Error("Список челленджей повреждён.");
