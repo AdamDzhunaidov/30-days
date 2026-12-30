@@ -1748,10 +1748,12 @@ function taskStudioMarkup(options={}){
   {id:"spiritual",label:"Духовное",icons:["🤲","🕌","📖","⭐"]}
  ];
  const allIcons=[...new Set(groups.slice(1).flatMap(group=>group.icons))];
+ const iconLabels={"✦":"избранное главное","🌅":"утро рассвет","🤲":"молитва намаз дуа","🛏️":"сон кровать отдых","💧":"вода умывание","🚿":"душ гигиена","📖":"чтение книга коран","📝":"запись заметки план","💪":"сила спорт","🏃":"бег кардио","🏋️":"тренировка зал","🚴":"велосипед езда","🧘":"медитация йога","🥗":"питание салат","🍳":"завтрак готовка","💻":"работа компьютер","📚":"учёба книги","🎯":"цель фокус","⭐":"звезда результат","🌙":"ночь вечер сон","🧹":"уборка порядок","🎨":"творчество дизайн","🕌":"мечеть религия","🚶":"ходьба прогулка","🧠":"мышление развитие","☀️":"солнце утро","🧴":"уход крем","🪥":"зубы щётка"};
  const categories=groups.map(group=>'<button type="button" class="task-icon-category '+(group.id==="all"?"is-active":"")+'" data-task-icon-category="'+group.id+'" aria-pressed="'+(group.id==="all")+'">'+group.label+'</button>').join("");
  const iconGrid=allIcons.map(value=>{
   const category=groups.slice(1).find(group=>group.icons.includes(value))?.id||"all";
-  return '<button type="button" class="task-icon-option '+(value===icon?"is-selected":"")+'" data-task-icon-option="'+value+'" data-icon-category="'+category+'" aria-label="Значок '+value+'" aria-pressed="'+(value===icon)+'">'+value+'</button>';
+  const label=iconLabels[value]||"значок";
+  return '<button type="button" class="task-icon-option '+(value===icon?"is-selected":"")+'" data-task-icon-option="'+value+'" data-icon-category="'+category+'" data-icon-search="'+esc(label)+'" aria-label="'+esc(label)+': '+value+'" aria-pressed="'+(value===icon)+'">'+value+'</button>';
  }).join("");
  const priorities=[{value:1,title:"Обычная",hint:"В своём темпе"},{value:2,title:"Важная",hint:"Стоит выполнить"},{value:3,title:"Приоритет",hint:"В первую очередь"}];
  return '<div class="task-studio-context"><span class="task-studio-context-mark">✦</span><span><small>РАЗДЕЛ</small><strong>'+esc(sectionName)+'</strong></span></div>'+
@@ -1767,7 +1769,8 @@ function bindTaskStudio(root,{nameId,iconId,timeId,weightId}){
   const query=String(iconSearch?.value||"").trim().toLowerCase();
   root.querySelectorAll("[data-task-icon-option]").forEach(button=>{
    const categoryMatch=activeCategory==="all"||button.dataset.iconCategory===activeCategory;
-   const queryMatch=!query||button.dataset.taskIconOption.toLowerCase().includes(query);
+   const terms=String(button.dataset.iconSearch||"").toLowerCase();
+   const queryMatch=!query||terms.includes(query)||button.dataset.taskIconOption.toLowerCase().includes(query);
    button.hidden=!(categoryMatch&&queryMatch);
   });
  };
