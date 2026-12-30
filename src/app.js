@@ -69,7 +69,7 @@ function normaliseMetricDefinitions(items){
    visible:raw.visible!==false,standard:raw.standard===true,glance:raw.glance===true
   });
  }
- return result.slice(0,60);
+ return result.slice(0,300);
 }
 function ensureMetricDefinitions(){db.metricDefinitions=normaliseMetricDefinitions(db.metricDefinitions);db.metricDefinitionArchive=normaliseMetricDefinitions(db.metricDefinitionArchive||[]);const reading=db.metricDefinitions.find(item=>item.id==="quran");if(reading&&reading.title==="Чтение Корана")reading.title="Чтение";}
 function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},reflectionItems:defaultReflectionItems(),reflectionItemArchive:[],metricDefinitions:defaultMetricDefinitions(),metricDefinitionArchive:[],threshold:70}}
@@ -842,7 +842,7 @@ function challengeCalendarMarkup(ch,expanded){
 }
 async function openChallengeDeleteConfirmation(ch){
  const linked=(db.habits||[]).find(habit=>habit.id===ch.linkedHabitId);
- const el=modal('<div class="challenge-delete-kicker"></div><div class="challenge-delete-mark">×</div><h2>Удалить челлендж?</h2><p class="challenge-delete-name">'+esc(ch.icon||"🎯")+' '+esc(ch.name)+'</p><p class="challenge-delete-copy">Будут удалены настройки челленджа и его собственный календарь отметок. Это действие нельзя отменить.</p><div class="challenge-delete-preserve"><span>✓</span><p>'+(linked?'Связанная привычка «'+esc(linked.name)+'» и её история останутся на месте.':'Остальные задачи, привычки и история ежедневника останутся без изменений.')+'</p></div><p class="form-error" id="challenge-delete-error" role="alert" hidden></p><div class="challenge-delete-actions"><button type="button" class="danger-button" id="challenge-delete-confirm">Удалить челлендж</button><button type="button" class="secondary" id="challenge-delete-cancel">Оставить</button></div>');
+ const el=modal('<div class="challenge-delete-mark">×</div><h2>Удалить челлендж?</h2><p class="challenge-delete-name">'+esc(ch.icon||"🎯")+' '+esc(ch.name)+'</p><p class="challenge-delete-copy">Будут удалены настройки челленджа и его собственный календарь отметок. Это действие нельзя отменить.</p><div class="challenge-delete-preserve"><span>✓</span><p>'+(linked?'Связанная привычка «'+esc(linked.name)+'» и её история останутся на месте.':'Остальные задачи, привычки и история ежедневника останутся без изменений.')+'</p></div><p class="form-error" id="challenge-delete-error" role="alert" hidden></p><div class="challenge-delete-actions"><button type="button" class="danger-button" id="challenge-delete-confirm">Удалить челлендж</button><button type="button" class="secondary" id="challenge-delete-cancel">Оставить</button></div>');
  const button=el.querySelector("#challenge-delete-confirm"),cancel=el.querySelector("#challenge-delete-cancel"),error=el.querySelector("#challenge-delete-error");
  cancel.onclick=()=>el.remove();
  button.onclick=async()=>{
@@ -1733,7 +1733,7 @@ async function validateBackup(raw){
  if(data.reflectionItems!==undefined&&(!Array.isArray(data.reflectionItems)||data.reflectionItems.length>30||data.reflectionItems.some(item=>!isRecord(item)||typeof item.id!=="string"||typeof item.title!=="string"||!["text","number","scale","choice"].includes(item.type))))throw new Error("Шаблон итогов дня повреждён.");
  if(data.reflectionItemArchive!==undefined&&(!Array.isArray(data.reflectionItemArchive)||data.reflectionItemArchive.some(item=>!isRecord(item)||typeof item.id!=="string"||typeof item.title!=="string")))throw new Error("Архив пунктов итогов повреждён.");
 if(data.metricDefinitions!==undefined&&(!Array.isArray(data.metricDefinitions)||data.metricDefinitions.length>60||data.metricDefinitions.some(item=>!isRecord(item)||typeof item.id!=="string"||typeof item.title!=="string"||!["number","duration","interval","choice","checkbox","scale","text","reading","prayers"].includes(item.type))))throw new Error("Список показателей повреждён.");
- if(data.metricDefinitionArchive!==undefined&&(!Array.isArray(data.metricDefinitionArchive)||data.metricDefinitionArchive.length>120||data.metricDefinitionArchive.some(item=>!isRecord(item)||typeof item.id!=="string"||typeof item.title!=="string"||!["number","duration","interval","choice","checkbox","scale","text","reading","prayers"].includes(item.type))))throw new Error("Архив показателей повреждён.");
+ if(data.metricDefinitionArchive!==undefined&&(!Array.isArray(data.metricDefinitionArchive)||data.metricDefinitionArchive.length>300||data.metricDefinitionArchive.some(item=>!isRecord(item)||typeof item.id!=="string"||typeof item.title!=="string"||!["number","duration","interval","choice","checkbox","scale","text","reading","prayers"].includes(item.type))))throw new Error("Архив показателей повреждён.");
  if(data.habits!==undefined&&!Array.isArray(data.habits))throw new Error("Список привычек повреждён.");
  if(data.templates!==undefined&&!Array.isArray(data.templates))throw new Error("Список шаблонов повреждён.");
  if(data.challenges!==undefined&&!Array.isArray(data.challenges))throw new Error("Список челленджей повреждён.");
