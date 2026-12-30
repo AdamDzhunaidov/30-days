@@ -748,3 +748,16 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
  .metric-reading-fields{grid-template-columns:1fr}
  .metric-reading-wrap.metric-span-wide .metric-reading-fields{grid-template-columns:1fr}
 }
+/* Compact management actions for a calm planner editor */
+.metric-setting-row{gap:9px}
+.metric-setting-menu{position:relative;flex:none}
+.metric-setting-menu>summary{display:grid;place-items:center;list-style:none;width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--text);font-size:20px;line-height:1;cursor:pointer}
+.metric-setting-menu>summary::-webkit-details-marker{display:none}
+.metric-setting-menu[open]>summary{border-color:var(--accent);color:var(--accent)}
+.metric-setting-menu-content{position:absolute;z-index:8;right:0;top:calc(100% + 6px);display:grid;gap:5px;width:160px;padding:8px;border:1px solid var(--line);border-radius:13px;background:var(--panel);box-shadow:0 12px 30px rgba(0,0,0,.24)}
+.metric-setting-menu-content .mini{min-height:32px;text-align:left;background:var(--panel2)}
+.metric-setting-menu-content .danger-mini{color:var(--danger-text)}
+.metric-setting-actions{display:flex;flex:none;gap:5px;max-width:none;flex-wrap:wrap;justify-content:flex-end}
+.metric-setting-actions .mini{min-height:29px;padding:4px 7px;font-size:10px}
+.challenge-card-footer .challenge-card-delete{min-width:30px;font-size:17px}
+@media(max-width:370px){.metric-setting-menu-content{width:148px}.metric-setting-actions .mini{font-size:9px;padding:4px 5px}}
