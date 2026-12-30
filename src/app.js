@@ -790,11 +790,11 @@ app.querySelectorAll("[data-workout-choice]").forEach(button=>button.onclick=()=
 app.querySelectorAll("[data-prayer-toggle]").forEach(button=>button.onclick=async()=>{
  const day=db.days?.[selectedDate];if(!day)return;
  const keys=["fajr","dhuhr","asr","maghrib","isha"],key=button.dataset.prayerToggle;
- const previous=JSON.stringify({checks:day.prayerChecks,prayers:day.metrics?.prayers});
+ const previous=JSON.stringify({checks:day.prayerChecks,metrics:day.metrics?{...day.metrics}:undefined});
  const checks=isRecord(day.prayerChecks)?{...day.prayerChecks}:Object.fromEntries(keys.map(item=>[item,null]));
  checks[key]=checks[key]===true?false:true;day.prayerChecks=checks;
  const known=keys.filter(item=>typeof checks[item]==="boolean").length,done=keys.filter(item=>checks[item]===true).length;
- if(known===5)day.metrics.prayers=String(done);
+ if(known===5){if(!isRecord(day.metrics))day.metrics={};day.metrics.prayers=String(done)}
  try{
   button.disabled=true;await save(true);
   app.querySelectorAll("[data-prayer-toggle]").forEach(item=>{
@@ -808,7 +808,7 @@ app.querySelectorAll("[data-prayer-toggle]").forEach(button=>button.onclick=asyn
  }catch(errorSaving){
   const old=JSON.parse(previous);
   if(old.checks===undefined)delete day.prayerChecks;else day.prayerChecks=old.checks;
-  if(old.prayers===undefined)delete day.metrics.prayers;else day.metrics.prayers=old.prayers;
+  if(old.metrics===undefined)delete day.metrics;else day.metrics=old.metrics;
   alert("Не удалось сохранить отметку. Изменения отменены.");console.error(errorSaving);
  }finally{button.disabled=false}
 });
@@ -1293,27 +1293,32 @@ function renderSettings(){
 }
 async function finishDay(day){
  if(!day||day.completedAt)return;
- if(!confirm('Завершить этот день? Все неотмеченные задачи будут учтены как невыполненные. Отметки можно будет исправить позже.'))return;
- const button=app.querySelector("[data-finish-day]"),snapshot=JSON.stringify({sections:day.sections,completedAt:day.completedAt});
- if(button){button.disabled=true;button.textContent="Сохранение…"}
- try{
-  for(const section of day.sections||[])for(const task of section.tasks||[])if(task.status!=="na"){task.status=task.done?"done":"missed"}
-  day.completedAt=new Date().toISOString();
-  await save(true);
-  render();
-  showDayReport(day);
- }catch(error){
-  const old=JSON.parse(snapshot);day.sections=old.sections;day.completedAt=old.completedAt;
-  render();
-  alert("Не удалось завершить день. Изменения отменены, попробуй ещё раз.");
- }
+ const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.length-done.length;
+ const noTasks=eligible.length===0,el=modal('<div class="day-completion-kicker"><span>30 DAYS</span><span>DAY REVIEW</span></div><div class="day-completion-heading"><div class="day-completion-mark">'+(noTasks?"✦":"✓")+'</div><h2>'+(noTasks?"Закрыть день без оценки?":"Подведём итоги дня?")+'</h2><p>'+fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</p></div>'+(noTasks?'<div class="day-completion-empty"><strong>Сегодня пока нет задач</strong><span>День можно закрыть без оценки. Когда появится план, здесь будут твои результаты.</span></div>':'<div class="day-completion-preview"><div class="day-completion-score"><strong>'+Math.round((done.length/eligible.length)*100)+'%</strong><span>выполнение плана</span></div><div class="day-completion-progress"><span style="width:'+(done.length/eligible.length*100)+'%"></span></div><div class="day-completion-stats"><div><strong>'+done.length+'</strong><small>выполнено</small></div><div><strong>'+missed+'</strong><small>не выполнено</small></div><div><strong>'+eligible.length+'</strong><small>всего задач</small></div></div></div>')+'<p class="day-completion-note">Все неотмеченные задачи будут учтены как невыполненные. Позже ты сможешь исправить отметки и показатели.</p><p class="form-error" data-finish-error role="alert" hidden></p><div class="day-completion-actions"><button class="primary" data-finish-confirm type="button">'+(noTasks?"Закрыть день без оценки":"Завершить день")+'</button><button class="secondary" data-finish-cancel type="button">Вернуться к плану</button></div>');
+ const button=el.querySelector("[data-finish-confirm]"),cancel=el.querySelector("[data-finish-cancel]"),error=el.querySelector("[data-finish-error]");
+ cancel.onclick=()=>el.remove();
+ button.onclick=async()=>{
+  if(button.disabled)return;
+  const snapshot=JSON.stringify({sections:day.sections,completedAt:day.completedAt});
+  button.disabled=true;cancel.disabled=true;button.textContent="Сохраняем…";
+  try{
+   for(const section of day.sections||[])for(const task of section.tasks||[])if(task.status!=="na")task.status=task.done?"done":"missed";
+   day.completedAt=new Date().toISOString();
+   await save(true);el.remove();render();showDayReport(day);
+  }catch(saveError){
+   const old=JSON.parse(snapshot);day.sections=old.sections;day.completedAt=old.completedAt;
+   error.textContent="Не удалось завершить день. Изменения отменены. Попробуй ещё раз.";error.hidden=false;
+   button.disabled=false;cancel.disabled=false;button.textContent=noTasks?"Закрыть день без оценки":"Завершить день";console.error(saveError);
+  }
+ };
 }
 function showDayReport(day){
- const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.filter(task=>task.status==="missed"||(!task.done&&task.status!=="done"&&day.completedAt)),notRelevant=tasks.length-eligible.length,pct=progress(day),habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length,stats=taskStats(tasks),metricsFilled=["sleep","calories","protein","steps","prayers","quran","workout","screenTime","scrolling","energy"].filter(id=>String(day.metrics?.[id]??"").trim()).length,reflectionFilled=["good","improve","thought"].filter(id=>String(day.reflection?.[id]??"").trim()).length;
- const scoreText=pct===null?"—":pct+"%",assessment=pct===null?"Нет задач для оценки":pct>=(Number(db.threshold)||70)?"День достиг установленного порога":pct>=50?"День выполнен частично":"Выполнение ниже установленного порога";
- const el=modal('<div class="challenge-modal-kicker">ДЕНЬ ЗАВЕРШЁН</div><h2>'+fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="report-score">'+scoreText+'</div><p class="subtle">'+assessment+'</p><div class="stat-grid"><div><strong>'+done.length+'/'+eligible.length+'</strong><span>задач выполнено</span></div><div><strong>'+missed.length+'</strong><span>не выполнено</span></div><div><strong>'+stats.done+'/'+stats.total+'</strong><span>актуальных задач</span></div><div><strong>'+checked+'/'+habits.length+'</strong><span>привычек отмечено</span></div><div><strong>'+metricsFilled+'/10</strong><span>показателей заполнено</span></div><div><strong>'+reflectionFilled+'/3</strong><span>пунктов рефлексии</span></div></div>'+(notRelevant?'<p class="subtle">'+notRelevant+' задач исключено как неактуальные.</p>':'')+'<p class="subtle">Результат рассчитан по важности задач. Это оценка выполнения плана, а не оценка тебя. Отметки, показатели и итоги можно изменить в ежедневнике.</p><button class="primary" id="close-report">Вернуться к дню</button>');
- el.querySelector('#close-report').onclick=()=>el.remove();
+ const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.filter(task=>task.status==="missed"||(!task.done&&task.status!=="done"&&day.completedAt)),notRelevant=tasks.length-eligible.length,pct=progress(day),habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length,metricsFilled=metricFilledCount(day),reflectionFilled=["good","improve","thought"].filter(id=>String(day.reflection?.[id]??"").trim()).length;
+ const scoreText=pct===null?"Без оценки":pct+"%",assessment=pct===null?"День закрыт без задач для оценки":pct>=(Number(db.threshold)||70)?"Ты достиг установленного порога":"Результат сохранён — отметки можно исправить позже";
+ const el=modal('<div class="day-report-kicker">30 DAYS · DAILY REVIEW</div><div class="day-report-hero"><span class="day-report-symbol">✦</span><strong>'+scoreText+'</strong><small>'+assessment+'</small></div><h2>'+fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="day-report-grid"><div><strong>'+done.length+'/'+eligible.length+'</strong><small>задач выполнено</small></div><div><strong>'+missed.length+'</strong><small>не выполнено</small></div><div><strong>'+checked+'/'+habits.length+'</strong><small>привычек отмечено</small></div><div><strong>'+metricsFilled+'/10</strong><small>показателей заполнено</small></div><div><strong>'+reflectionFilled+'/3</strong><small>пунктов рефлексии</small></div><div><strong>'+notRelevant+'</strong><small>неактуальных задач</small></div></div><p class="day-report-note">Результат рассчитан по важности задач. Это оценка выполнения плана, а не оценка тебя. Отметки, показатели и итоги можно изменить в ежедневнике.</p><button class="primary" id="close-report">Вернуться к дню</button>');
+ el.querySelector("#close-report").onclick=()=>el.remove();
 }
+
 function saveDayAsTemplate(day){
  ensureTemplate();
  const rows=(day.sections||[]).map(section=>'<div class="template-pick-section"><strong>'+esc(section.icon)+' '+esc(section.name)+'</strong>'+(section.tasks||[]).map(task=>'<label class="template-pick-task"><input type="checkbox" data-template-pick="'+esc(task.id)+'" '+(task.oneOff?'':'checked')+'><span>'+esc(task.name)+(task.oneOff?' <small>разовая задача</small>':'')+'</span></label>').join('')+'</div>').join('');
