@@ -1,4 +1,4 @@
-const CACHE="30-days-shell-v59";
+const CACHE="30-days-shell-v60";
 const FILES=["./","./index.html","./manifest.json","./src/app.js?v=57","./src/styles/app.css?v=45","./assets/icons/icon-192.svg"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(name=>name.startsWith("30-days-shell-")&&name!==CACHE).map(name=>caches.delete(name)))).then(()=>self.clients.claim())));
