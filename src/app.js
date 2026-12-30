@@ -1197,7 +1197,7 @@ function taskSuggestionMarkup(sid){const items=TASK_RECOMMENDATIONS[sid];if(!ite
 function openAdd(sid){
  const pageScrollY=window.scrollY;
  const el=modal('<h2>Новая задача</h2>'+taskNameMarkup("new-task","new-task-icon","new-task-time")+taskSuggestionMarkup(sid)+'<div class="field"><label>Важность</label><select id="weight"><option value="1">Обычная</option><option value="2">Важная</option><option value="3">Приоритетная</option></select></div><p class="form-error" id="task-error" role="alert" hidden></p><button class="primary" id="save-task" type="button">Добавить задачу</button>');
- const input=el.querySelector("#new-task"),icon=el.querySelector("#new-task-icon"),weight=el.querySelector("#weight"),time=el.querySelector("#new-task-time"),error=el.querySelector("#task-error"),saveButton=el.querySelector("#save-task");
+ const input=el.querySelector("#new-task"),icon=el.querySelector("#new-task-icon"),weight=el.querySelector("#weight"),time=el.querySelector("#new-task-time"),error=el.querySelector("#task-error"),saveButton=el.querySelector("#save-task");bindTimePicker(el,"new-task-time");
  let saving=false;
  const showError=message=>{error.textContent=message;error.hidden=!message};
  const restorePosition=()=>requestAnimationFrame(()=>window.scrollTo(0,pageScrollY));
