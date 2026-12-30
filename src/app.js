@@ -31,7 +31,7 @@ if(typeof window.matchMedia==="function"){
 }
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},reflectionItems:defaultReflectionItems(),threshold:70}}
+function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},reflectionItems:defaultReflectionItems(),reflectionItemArchive:[],threshold:70}}
 function isRecord(value){return !!value&&typeof value==="object"&&!Array.isArray(value)}
 
 function defaultReflectionItems(){
@@ -54,6 +54,8 @@ function normaliseReflectionItems(items){
 function ensureReflectionItems(){
  if(!Array.isArray(db.reflectionItems))db.reflectionItems=defaultReflectionItems();
  else db.reflectionItems=normaliseReflectionItems(db.reflectionItems);
+ if(!Array.isArray(db.reflectionItemArchive))db.reflectionItemArchive=[];
+ else db.reflectionItemArchive=normaliseReflectionItems(db.reflectionItemArchive);
 }
 function reflectionTypeLabel(type){return type==="number"?"Число":type==="scale"?"Оценка 1–10":type==="choice"?"Да / нет":"Текст"}
 function reflectionFilledCount(day){
@@ -80,15 +82,16 @@ function reflectionPanelMarkup(day){
  return '<details class="panel collapsible reflection-panel" data-panel="reflection" '+(detailsOpen.reflection?"open":"")+'><summary><span><strong>Итоги дня</strong><small>Твои мысли, выводы и личные заметки</small></span><b class="reflection-summary-count">'+count+'/'+items.length+'</b><i>⌄</i></summary><div class="reflection-panel-tools"><span>Настрой пункты под себя</span><button type="button" class="reflection-manage-button" data-reflection-manage>✦ Настроить</button></div>'+(items.length?items.map((item,index)=>reflectionFieldMarkup(item,day,index)).join(""):'<div class="reflection-empty"><strong>Пока нет пунктов для итогов</strong><span>Добавь вопросы или показатели, которые хочешь фиксировать каждый день.</span><button type="button" data-reflection-manage>＋ Добавить первый пункт</button></div>')+'</details>';
 }
 function reflectionSettingsMarkup(){
- const items=Array.isArray(db.reflectionItems)?db.reflectionItems:[];
+ const items=Array.isArray(db.reflectionItems)?db.reflectionItems:[],archived=Array.isArray(db.reflectionItemArchive)?db.reflectionItemArchive:[];
  const rows=items.map((item,index)=>'<div class="reflection-setting-row" data-reflection-setting-row="'+esc(item.id)+'"><span class="reflection-setting-number">'+String(index+1).padStart(2,"0")+'</span><span class="reflection-setting-copy"><strong>'+esc(item.title)+'</strong><small>'+esc(reflectionTypeLabel(item.type))+'</small></span><div class="reflection-setting-actions"><button type="button" class="mini" data-reflection-move="up" data-reflection-id="'+esc(item.id)+'" aria-label="Переместить вверх" '+(index===0?"disabled":"")+'>↑</button><button type="button" class="mini" data-reflection-move="down" data-reflection-id="'+esc(item.id)+'" aria-label="Переместить вниз" '+(index===items.length-1?"disabled":"")+'>↓</button><button type="button" class="mini" data-reflection-edit="'+esc(item.id)+'">Изменить</button><button type="button" class="mini reflection-remove" data-reflection-remove="'+esc(item.id)+'" aria-label="Удалить пункт">×</button></div></div>').join("");
- return '<section class="panel reflection-settings-panel"><div class="panel-heading"><h2>Мои итоги дня</h2><span class="reflection-settings-count">'+items.length+'/30</span></div><p class="subtle">Собери собственный ежедневный обзор. Изменение списка не удаляет ответы, которые уже сохранены в истории.</p><div class="reflection-settings-list">'+(rows||'<p class="reflection-settings-empty">Пункты пока не добавлены. Можно собрать свой набор с нуля.</p>')+'</div><div class="reflection-settings-footer"><button type="button" class="primary" id="reflection-add">＋ Добавить пункт</button><button type="button" class="secondary" id="reflection-defaults">Вернуть стандартные пункты</button></div></section>';
+ const archivedRows=archived.map(item=>'<div class="reflection-archived-row"><span class="reflection-setting-copy"><strong>'+esc(item.title)+'</strong><small>'+esc(reflectionTypeLabel(item.type))+' · ответы сохранены в истории</small></span><button type="button" class="mini" data-reflection-restore="'+esc(item.id)+'">Вернуть</button></div>').join("");
+ return '<section class="panel reflection-settings-panel"><div class="panel-heading"><h2>Мои итоги дня</h2><span class="reflection-settings-count">'+items.length+'/30</span></div><p class="subtle">Собери собственный ежедневный обзор. Изменение списка не удаляет ответы, которые уже сохранены в истории.</p><div class="reflection-settings-list">'+(rows||'<p class="reflection-settings-empty">Пункты пока не добавлены. Можно собрать свой набор с нуля.</p>')+'</div><div class="reflection-settings-footer"><button type="button" class="primary" id="reflection-add" '+(items.length>=30?"disabled":"")+'>＋ Добавить пункт</button><button type="button" class="secondary" id="reflection-defaults">Вернуть стандартные пункты</button></div>'+(archivedRows?'<details class="reflection-archive"><summary>Архив пунктов · '+archived.length+'</summary>'+archivedRows+'</details>':'')+'</section>';
 }
-async function persistReflectionItems(nextItems){
- const before=JSON.parse(JSON.stringify(db.reflectionItems||[]));
- db.reflectionItems=normaliseReflectionItems(nextItems);
+async function persistReflectionItems(nextItems,nextArchive=db.reflectionItemArchive||[]){
+ const beforeItems=JSON.parse(JSON.stringify(db.reflectionItems||[])),beforeArchive=JSON.parse(JSON.stringify(db.reflectionItemArchive||[]));
+ db.reflectionItems=normaliseReflectionItems(nextItems);db.reflectionItemArchive=normaliseReflectionItems(nextArchive);
  try{await save(true);renderSettings();return true}
- catch(error){db.reflectionItems=before;renderSettings();alert("Не удалось сохранить пункты итогов. Изменения отменены.");console.error(error);return false}
+ catch(error){db.reflectionItems=beforeItems;db.reflectionItemArchive=beforeArchive;renderSettings();alert("Не удалось сохранить пункты итогов. Изменения отменены.");console.error(error);return false}
 }
 function openReflectionItemEditor(id=null){
  const current=id?(db.reflectionItems||[]).find(item=>item.id===id):null;if(id&&!current)return;
@@ -107,9 +110,13 @@ function openReflectionItemEditor(id=null){
 }
 function openReflectionItemDelete(id){
  const item=(db.reflectionItems||[]).find(entry=>entry.id===id);if(!item)return;
- const el=modal('<div class="reflection-delete-mark">−</div><h2>Удалить пункт?</h2><p>«'+esc(item.title)+'» исчезнет из новых и открываемых итогов дня. Уже сохранённые ответы останутся в истории и не будут стёрты.</p><div class="reflection-delete-actions"><button type="button" class="danger-button" id="reflection-delete-confirm">Удалить пункт</button><button type="button" class="secondary" id="reflection-delete-cancel">Отмена</button></div>');
+ const el=modal('<div class="reflection-delete-mark">−</div><h2>Убрать пункт из итогов?</h2><p>«'+esc(item.title)+'» исчезнет из текущего шаблона. Ответы прошлых дней останутся доступны в архиве, и пункт можно будет вернуть.</p><div class="reflection-delete-actions"><button type="button" class="danger-button" id="reflection-delete-confirm">Убрать пункт</button><button type="button" class="secondary" id="reflection-delete-cancel">Отмена</button></div>');
  const button=el.querySelector("#reflection-delete-confirm");el.querySelector("#reflection-delete-cancel").onclick=()=>el.remove();
- button.onclick=async()=>{button.disabled=true;const next=(db.reflectionItems||[]).filter(entry=>entry.id!==id);const saved=await persistReflectionItems(next);if(saved)el.remove();else button.disabled=false};
+ button.onclick=async()=>{
+  button.disabled=true;
+  const next=(db.reflectionItems||[]).filter(entry=>entry.id!==id),archive=(db.reflectionItemArchive||[]).filter(entry=>entry.id!==id).concat({...item,archivedAt:new Date().toISOString()});
+  const saved=await persistReflectionItems(next,archive);if(saved)el.remove();else button.disabled=false;
+ };
 }
 function openReflectionDefaults(){
  const el=modal('<div class="reflection-default-mark">✦</div><h2>Вернуть стандартные пункты?</h2><p>Три стандартных вопроса снова появятся в итогах дня. Твои собственные ответы и пользовательские пункты не будут удалены из истории.</p><div class="reflection-delete-actions"><button type="button" class="primary" id="reflection-defaults-confirm">Вернуть стандартные</button><button type="button" class="secondary" id="reflection-defaults-cancel">Отмена</button></div>');
@@ -121,6 +128,12 @@ function bindReflectionSettings(){
  app.querySelector("#reflection-defaults")?.addEventListener("click",openReflectionDefaults);
  app.querySelectorAll("[data-reflection-edit]").forEach(button=>button.onclick=()=>openReflectionItemEditor(button.dataset.reflectionEdit));
  app.querySelectorAll("[data-reflection-remove]").forEach(button=>button.onclick=()=>openReflectionItemDelete(button.dataset.reflectionRemove));
+ app.querySelectorAll("[data-reflection-restore]").forEach(button=>button.onclick=async()=>{
+  const id=button.dataset.reflectionRestore,item=(db.reflectionItemArchive||[]).find(entry=>entry.id===id);
+  if(!item||((db.reflectionItems||[]).length>=30))return;
+  const next=(db.reflectionItems||[]).concat(item),archive=(db.reflectionItemArchive||[]).filter(entry=>entry.id!==id);
+  await persistReflectionItems(next,archive);
+ });
  app.querySelectorAll("[data-reflection-move]").forEach(button=>button.onclick=async()=>{
   const next=JSON.parse(JSON.stringify(db.reflectionItems||[])),index=next.findIndex(item=>item.id===button.dataset.reflectionId),target=index+(button.dataset.reflectionMove==="up"?-1:1);
   if(index<0||target<0||target>=next.length)return;
@@ -788,7 +801,21 @@ function challengeCalendarMarkup(ch,expanded){
  }
  return months.join("");
 }
-async function renderChallengeDetail(ch){
+async function openChallengeDeleteConfirmation(ch){
+ const linked=(db.habits||[]).find(habit=>habit.id===ch.linkedHabitId);
+ const el=modal('<div class="challenge-delete-kicker">CHALLENGE MANAGEMENT</div><div class="challenge-delete-mark">×</div><h2>Удалить челлендж?</h2><p class="challenge-delete-name">'+esc(ch.icon||"🎯")+' '+esc(ch.name)+'</p><p class="challenge-delete-copy">Будут удалены настройки челленджа и его собственный календарь отметок. Это действие нельзя отменить.</p><div class="challenge-delete-preserve"><span>✓</span><p>'+(linked?'Связанная привычка «'+esc(linked.name)+'» и её история останутся на месте.':'Остальные задачи, привычки и история ежедневника останутся без изменений.')+'</p></div><p class="form-error" id="challenge-delete-error" role="alert" hidden></p><div class="challenge-delete-actions"><button type="button" class="danger-button" id="challenge-delete-confirm">Удалить челлендж</button><button type="button" class="secondary" id="challenge-delete-cancel">Оставить</button></div>');
+ const button=el.querySelector("#challenge-delete-confirm"),cancel=el.querySelector("#challenge-delete-cancel"),error=el.querySelector("#challenge-delete-error");
+ cancel.onclick=()=>el.remove();
+ button.onclick=async()=>{
+  if(button.disabled)return;
+  const before=JSON.parse(JSON.stringify(db.challenges||[]));button.disabled=true;cancel.disabled=true;button.textContent="Удаление…";
+  db.challenges=(db.challenges||[]).filter(item=>item.id!==ch.id);
+  try{await save(true);selectedChallengeId=null;el.remove();renderChallenge()}
+  catch(saveError){db.challenges=before;error.textContent="Не удалось удалить челлендж. Данные восстановлены.";error.hidden=false;button.disabled=false;cancel.disabled=false;button.textContent="Удалить челлендж";console.error(saveError)}
+ };
+}
+
+function renderChallengeDetail(ch){
  const end=challengeEffectiveEndDate(ch),stats=challengeStats(ch),state=challengeStateLabel(ch),schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate),expanded=challengeCalendarExpanded,linked=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null,ended=ch.status==="completed"||!!ch.completedAt||challengeIsExpired(ch),weekStart=shift(today(),-((fromKey(today()).getDay()+6)%7)),weekStats=challengeRangeStats(ch,weekStart,shift(weekStart,6)),monthStart=today().slice(0,7)+"-01",monthEnd=shift(monthStart,new Date(fromKey(monthStart).getFullYear(),fromKey(monthStart).getMonth()+1,0,12).getDate()-1),monthStats=challengeRangeStats(ch,monthStart,monthEnd);
  const statusSummary=stats.total?stats.done+"/"+stats.total:"—",allCalendarEnd=challengeCalendarMarkup(ch,expanded);
  let actions="";
@@ -832,12 +859,7 @@ async function renderChallengeDetail(ch){
   try{await save(true);selectedChallengeId=copy.id;challengeCalendarExpanded=false;renderChallengeDetail(copy)}
   catch(error){db.challenges=before;alert("Не удалось создать копию челленджа. Изменения отменены.");console.error(error)}
  });
- app.querySelector("[data-challenge-delete]")?.addEventListener("click",async()=>{
-  if(!confirm("Удалить челлендж и его собственные записи? Связанные записи привычки останутся в журнале привычки."))return;
-  const before=JSON.parse(JSON.stringify(db.challenges));db.challenges=db.challenges.filter(item=>item.id!==ch.id);
-  try{await save(true);selectedChallengeId=null;renderChallenge()}
-  catch(error){db.challenges=before;alert("Не удалось удалить челлендж. Изменения отменены.");console.error(error)}
- });
+ app.querySelector("[data-challenge-delete]")?.addEventListener("click",()=>openChallengeDeleteConfirmation(ch));
  bindNav();
 }
 function renderDay(){const d=getDay(selectedDate),p=progress(d),isFuture=selectedDate>today();let body="";
@@ -1356,7 +1378,7 @@ function renderSettings(){
    delete data.appearance;
    if(!confirm("Проверка резервной копии пройдена. Заменить текущие данные копией от "+(raw.createdAt||"неизвестной даты")+"?"))return;
    await saveQueue.catch(()=>{});
-   db=data;ensureTemplate();
+   db=data;ensureTemplate();ensureReflectionItems();
    const snapshot=JSON.parse(JSON.stringify(db));
    const write=saveQueue.catch(()=>{}).then(()=>writeDB(snapshot));saveQueue=write;
    await write;
@@ -1431,12 +1453,14 @@ async function finishDay(day){
  };
 }
 function showDayReport(day){
- const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.filter(task=>task.status==="missed"||(!task.done&&task.status!=="done"&&day.completedAt)),notRelevant=tasks.length-eligible.length,pct=progress(day),habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length,metricsFilled=metricFilledCount(day),reflectionFilled=["good","improve","thought"].filter(id=>String(day.reflection?.[id]??"").trim()).length;
+ const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.filter(task=>task.status==="missed"||(!task.done&&task.status!=="done"&&day.completedAt)),notRelevant=tasks.length-eligible.length,pct=progress(day),habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length,metricsFilled=metricFilledCount(day),reflectionFilled=reflectionFilledCount(day),quranPages=Math.max(0,Number(day.metrics?.quran)||0),sleep=parseSleepMetric(day.metrics?.sleep),sleepText=sleep.start&&sleep.end?sleepDurationText(sleep.start,sleep.end).replace(" сна",""):"—";
  const scoreText=pct===null?"Без оценки":pct+"%",assessment=pct===null?"День закрыт без задач для оценки":pct>=(Number(db.threshold)||70)?"Ты достиг установленного порога":"Результат сохранён — отметки можно исправить позже";
- const el=modal('<div class="day-report-kicker">30 DAYS · DAILY REVIEW</div><div class="day-report-hero"><span class="day-report-symbol">✦</span><strong>'+scoreText+'</strong><small>'+assessment+'</small></div><h2>'+fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="day-report-grid"><div><strong>'+done.length+'/'+eligible.length+'</strong><small>задач выполнено</small></div><div><strong>'+missed.length+'</strong><small>не выполнено</small></div><div><strong>'+checked+'/'+habits.length+'</strong><small>привычек отмечено</small></div><div><strong>'+metricsFilled+'/10</strong><small>показателей заполнено</small></div><div><strong>'+reflectionFilled+'/3</strong><small>пунктов рефлексии</small></div><div><strong>'+notRelevant+'</strong><small>неактуальных задач</small></div></div><p class="day-report-note">Результат рассчитан по важности задач. Это оценка выполнения плана, а не оценка тебя. Отметки, показатели и итоги можно изменить в ежедневнике.</p><button class="primary" id="close-report">Вернуться к дню</button>');
+ const activeItems=Array.isArray(db.reflectionItems)?db.reflectionItems:[],archivedItems=Array.isArray(db.reflectionItemArchive)?db.reflectionItemArchive:[],itemMap=new Map([...archivedItems,...activeItems].map(item=>[item.id,item]));
+ const reflectionAnswers=Object.entries(day.reflection||{}).map(([id,value])=>({title:itemMap.get(id)?.title||"Удалённый пункт",value:String(value??"").trim()})).filter(item=>item.value);
+ const reflectionMarkup=reflectionAnswers.length?'<section class="day-report-reflections"><h3>Личные итоги</h3>'+reflectionAnswers.map(item=>'<div class="day-report-answer"><strong>'+esc(item.title)+'</strong><p>'+esc(item.value)+'</p></div>').join("")+'</section>':'';
+ const el=modal('<div class="day-report-kicker">30 DAYS · DAILY REVIEW</div><div class="day-report-hero"><span class="day-report-symbol">✦</span><strong>'+scoreText+'</strong><small>'+assessment+'</small></div><h2>'+fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="day-report-grid"><div><strong>'+done.length+'/'+eligible.length+'</strong><small>задач выполнено</small></div><div><strong>'+missed.length+'</strong><small>не выполнено</small></div><div><strong>'+checked+'/'+habits.length+'</strong><small>привычек отмечено</small></div><div><strong>'+quranPages+'</strong><small>страниц прочитано в Коране</small></div><div><strong>'+sleepText+'</strong><small>продолжительность сна</small></div><div><strong>'+metricsFilled+'/10</strong><small>показателей заполнено</small></div><div><strong>'+reflectionFilled+'/'+activeItems.length+'</strong><small>личных итогов заполнено</small></div><div><strong>'+notRelevant+'</strong><small>неактуальных задач</small></div></div>'+reflectionMarkup+'<p class="day-report-note">Результат рассчитан по важности задач. Это оценка выполнения плана, а не оценка тебя. Отметки, показатели и личные итоги можно изменить в ежедневнике.</p><button class="primary" id="close-report">Вернуться к дню</button>');
  el.querySelector("#close-report").onclick=()=>el.remove();
 }
-
 function saveDayAsTemplate(day){
  ensureTemplate();
  const rows=(day.sections||[]).map(section=>'<div class="template-pick-section"><strong>'+esc(section.icon)+' '+esc(section.name)+'</strong>'+(section.tasks||[]).map(task=>'<label class="template-pick-task"><input type="checkbox" data-template-pick="'+esc(task.id)+'" '+(task.oneOff?'':'checked')+'><span>'+esc(task.name)+(task.oneOff?' <small>разовая задача</small>':'')+'</span></label>').join('')+'</div>').join('');
@@ -1626,6 +1650,8 @@ async function validateBackup(raw){
   if(data.appearance.background!==undefined&&!isRecord(data.appearance.background))throw new Error("Настройки фона в резервной копии повреждены.");
   if(data.appearance.backgroundDataUrl!==undefined&&data.appearance.backgroundDataUrl!==null&&(typeof data.appearance.backgroundDataUrl!=="string"||!/^data:image\/(jpeg|png|webp);base64,/i.test(data.appearance.backgroundDataUrl)||data.appearance.backgroundDataUrl.length>9*1024*1024))throw new Error("Изображение фона в резервной копии повреждено или слишком большое.");
  }
+ if(data.reflectionItems!==undefined&&(!Array.isArray(data.reflectionItems)||data.reflectionItems.length>30||data.reflectionItems.some(item=>!isRecord(item)||typeof item.id!=="string"||typeof item.title!=="string"||!["text","number","scale","choice"].includes(item.type))))throw new Error("Шаблон итогов дня повреждён.");
+ if(data.reflectionItemArchive!==undefined&&(!Array.isArray(data.reflectionItemArchive)||data.reflectionItemArchive.some(item=>!isRecord(item)||typeof item.id!=="string"||typeof item.title!=="string")))throw new Error("Архив пунктов итогов повреждён.");
  if(data.habits!==undefined&&!Array.isArray(data.habits))throw new Error("Список привычек повреждён.");
  if(data.templates!==undefined&&!Array.isArray(data.templates))throw new Error("Список шаблонов повреждён.");
  if(data.challenges!==undefined&&!Array.isArray(data.challenges))throw new Error("Список челленджей повреждён.");
