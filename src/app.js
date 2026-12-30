@@ -1155,32 +1155,22 @@ function renderSettings(){
  app.querySelector("[data-open-calendar]").onclick=()=>{calendarMonth=monthKey(selectedDate);screen="calendar";render()};
  bindNav();
 }function editDayTask(sid,id){
- const d=getDay();
- const locate=()=>{const section=d?.sections?.find(item=>item.id===sid);return{section,task:section?.tasks?.find(item=>item.id===id)}};
- const initial=locate(),t=initial.task;
- if(!t)return;
- const opts=(d.sections||[]).map(section=>'<option value="'+esc(section.id)+'" '+(section.id===sid?'selected':'')+'>'+esc(section.name)+'</option>').join('');
- const el=modal('<h2>Редактировать задачу</h2>'+taskNameMarkup("dn","dicon","dtime",t.name,t.icon||"",t.time||"")+'<div class="field"><label for="dd">Описание</label><textarea id="dd" maxlength="1200">'+esc(t.description||'')+'</textarea></div><div class="field"><label for="dw">Важность</label><select id="dw"><option value="1">Обычная</option><option value="2">Важная</option><option value="3">Приоритетная</option></select></div><div class="field"><label for="dstatus">Участие в плане</label><select id="dstatus"><option value="planned">В плане</option><option value="na">Не актуально</option></select></div><div class="field"><label for="ds">Раздел</label><select id="ds">'+opts+'</select></div><p class="form-error" id="day-task-error" role="alert" hidden></p><button class="primary" id="dsave" type="button">Сохранить</button><button class="secondary" id="ddelete" type="button">Удалить задачу</button>');
- bindTimePicker(el,"dtime");
- el.querySelector("#dw").value=String(t.weight||1);
- el.querySelector("#dstatus").value=t.status==="na"?"na":"planned";
+ const d=getDay(),locate=()=>{const section=d?.sections?.find(item=>item.id===sid);return{section,task:section?.tasks?.find(item=>item.id===id)}};
+ const initial=locate(),task=initial.task;if(!task)return;
+ const sectionOptions=(d.sections||[]).map(section=>'<option value="'+esc(section.id)+'" '+(section.id===sid?'selected':'')+'>'+esc(section.icon+" "+section.name)+'</option>').join("");
+ const extra='<details class="task-extra-details task-edit-details"><summary><span>Дополнительные настройки</span><small>Раздел и участие в плане</small><b>⌄</b></summary><div class="task-edit-extra-fields"><div class="field"><label for="dstatus">Участие в плане</label><select id="dstatus"><option value="planned">В плане</option><option value="na">Не актуально</option></select></div><div class="field"><label for="ds">Раздел</label><select id="ds">'+sectionOptions+'</select></div></div></details>';
+ const el=modal('<div class="task-studio-heading"><span class="task-studio-kicker">TASK STUDIO</span><h2>Редактировать задачу</h2><p>Настрой название, время и важность. История выполнения сохранится.</p></div>'+taskStudioMarkup({nameId:"dn",iconId:"dicon",timeId:"dtime",weightId:"dw",descriptionId:"dd",name:task.name,icon:task.icon||"",time:task.time||"",weight:task.weight||1,description:task.description||"",sectionName:initial.section.icon+" "+initial.section.name,descriptionOpen:!!task.description})+extra+'<p class="form-error" id="day-task-error" role="alert" hidden></p><div class="task-studio-actions"><button class="primary" id="dsave" type="button">Сохранить изменения</button><button class="secondary task-delete-action" id="ddelete" type="button">Удалить задачу</button></div>');
+ bindTaskStudio(el,{nameId:"dn",iconId:"dicon",timeId:"dtime",weightId:"dw"});
+ el.querySelector("#dstatus").value=task.status==="na"?"na":"planned";
  const error=el.querySelector("#day-task-error"),saveButton=el.querySelector("#dsave"),deleteButton=el.querySelector("#ddelete");
  let busy=false;
  const showError=message=>{error.textContent=message;error.hidden=!message};
  const persist=async(change)=>{
   if(busy)return;
-  const snapshot=JSON.stringify(d.sections);
-  busy=true;saveButton.disabled=true;deleteButton.disabled=true;saveButton.textContent="Сохранение…";showError("");
-  try{
-   change();
-   await save();
-   el.remove();render();
-  }catch{
-   d.sections=JSON.parse(snapshot);
-   showError("Не удалось сохранить изменения. Данные восстановлены, попробуй ещё раз.");
-  }finally{
-   busy=false;saveButton.disabled=false;deleteButton.disabled=false;saveButton.textContent="Сохранить";
-  }
+  const snapshot=JSON.stringify(d.sections);busy=true;saveButton.disabled=true;deleteButton.disabled=true;saveButton.textContent="Сохранение…";showError("");
+  try{change();await save(true);el.remove();render()}
+  catch(errorSaving){d.sections=JSON.parse(snapshot);showError("Не удалось сохранить изменения. Данные восстановлены, попробуй ещё раз.");console.error(errorSaving)}
+  finally{busy=false;saveButton.disabled=false;deleteButton.disabled=false;saveButton.textContent="Сохранить изменения"}
  };
  saveButton.onclick=()=>{
   const name=el.querySelector("#dn").value.trim();
@@ -1189,23 +1179,16 @@ function renderSettings(){
   if(!d.sections.some(section=>section.id===targetId)){showError("Выбранный раздел не найден.");return}
   const values={name,icon:el.querySelector("#dicon").value.trim(),time:el.querySelector("#dtime").value,description:el.querySelector("#dd").value.trim(),weight:[1,2,3].includes(Number(el.querySelector("#dw").value))?Number(el.querySelector("#dw").value):1,status:el.querySelector("#dstatus").value};
   void persist(()=>{
-   const current=locate();
-   if(!current.task||!current.section)throw new Error("Задача больше не найдена.");
-   const task=current.task;
-   Object.assign(task,{name:values.name,icon:values.icon,time:values.time,description:values.description,weight:values.weight});
-   if(values.status==="na"){task.status="na";task.done=false}
-   else if(task.status==="na"){task.status="pending";task.done=false}
+   const current=locate();if(!current.task||!current.section)throw new Error("Задача больше не найдена.");
+   const currentTask=current.task;Object.assign(currentTask,{name:values.name,icon:values.icon,time:values.time,description:values.description,weight:values.weight});
+   if(values.status==="na"){currentTask.status="na";currentTask.done=false}else if(currentTask.status==="na"){currentTask.status="pending";currentTask.done=false}
    const target=d.sections.find(section=>section.id===targetId);
-   if(targetId!==sid){current.section.tasks=current.section.tasks.filter(item=>item.id!==id);target.tasks.push(task)}
+   if(targetId!==sid){current.section.tasks=current.section.tasks.filter(item=>item.id!==id);target.tasks.push(currentTask)}
   });
  };
  deleteButton.onclick=()=>{
   if(!confirm("Удалить задачу из этого дня?"))return;
-  void persist(()=>{
-   const current=locate();
-   if(!current.task||!current.section)throw new Error("Задача больше не найдена.");
-   current.section.tasks=current.section.tasks.filter(item=>item.id!==id);
-  });
+  void persist(()=>{const current=locate();if(!current.task||!current.section)throw new Error("Задача больше не найдена.");current.section.tasks=current.section.tasks.filter(item=>item.id!==id)});
  };
 }
 async function finishDay(day){
@@ -1494,10 +1477,44 @@ function bindTimePicker(root,id){
 }
 function taskNameMarkup(nameId,iconId,timeId,name="",icon="",time=""){return '<div class="field task-name-field"><div class="task-field-head"><label for="'+nameId+'">Название</label>'+timePickerMarkup(timeId,time)+'</div><div class="task-name-row"><input id="'+iconId+'" class="task-icon-input" maxlength="6" value="'+esc(icon)+'" placeholder="✦" aria-label="Значок задачи"><input id="'+nameId+'" maxlength="120" value="'+esc(name)+'"></div></div>'}
 function taskSuggestionMarkup(sid){const items=TASK_RECOMMENDATIONS[sid];if(!items)return"";return '<details class="suggestions"><summary><span class="suggestions-mark">✦</span>Примеры</summary><div class="suggestion-list">'+items.map(item=>'<button type="button" class="suggestion" data-task-suggestion="'+esc(item.name)+'" data-task-icon="'+esc(item.icon)+'"><span class="suggestion-icon">'+esc(item.icon)+'</span><span class="suggestion-name">'+esc(item.name)+'</span></button>').join('')+'</div></details>'}
+
+function taskStudioMarkup(options={}){
+ const {nameId,iconId,timeId,weightId,descriptionId,name="",icon="",time="",weight=1,description="",sectionName="Задача",descriptionOpen=false}=options;
+ const icons=["✦","🌅","🤲","🛏️","💧","🚿","📖","📝","💪","🏃","🏋️","🚴","🧘","🥗","🍳","💻","📚","🎯","⭐","🌙","🧹","🎨","🕌","🚶","🧠","☀️","🧴","🪥"];
+ const iconGrid=icons.map(value=>'<button type="button" class="task-icon-option '+(value===icon?"is-selected":"")+'" data-task-icon-option="'+value+'" aria-label="Значок '+value+'" aria-pressed="'+(value===icon)+'">'+value+'</button>').join("");
+ const priorities=[{value:1,title:"Обычная",hint:"В своём темпе"},{value:2,title:"Важная",hint:"Стоит выполнить"},{value:3,title:"Приоритет",hint:"В первую очередь"}];
+ return '<div class="task-studio-context"><span class="task-studio-context-mark">✦</span><span><small>ЗАДАЧА ДЛЯ РАЗДЕЛА</small><strong>'+esc(sectionName)+'</strong></span></div>'+
+ '<div class="task-studio-name field"><div class="task-field-head"><label for="'+nameId+'">Название задачи</label>'+timePickerMarkup(timeId,time)+'</div><div class="task-studio-name-row"><button type="button" class="task-icon-picker" id="'+iconId+'-open" aria-label="Выбрать значок"><span id="'+iconId+'-current">'+esc(icon||"✦")+'</span><small>Значок</small><b>⌄</b></button><input type="text" id="'+nameId+'" maxlength="120" value="'+esc(name)+'" placeholder="Например, утренняя зарядка" autocomplete="off"></div><input type="hidden" id="'+iconId+'" value="'+esc(icon)+'"><div class="task-icon-grid" id="'+iconId+'-grid" hidden>'+iconGrid+'</div></div>'+
+ '<div class="task-priority-block"><div class="task-studio-label">Важность</div><div class="task-priority-options" role="group" aria-label="Важность задачи">'+priorities.map(item=>'<button type="button" class="task-priority-option '+(Number(weight)===item.value?"is-selected":"")+'" data-task-priority="'+item.value+'" aria-pressed="'+(Number(weight)===item.value)+'"><strong>'+item.title+'</strong><small>'+item.hint+'</small></button>').join("")+'</div><input type="hidden" id="'+weightId+'" value="'+(Number(weight)||1)+'"></div>'+
+ '<details class="task-extra-details" '+(descriptionOpen?"open":"")+'><summary><span>Описание и заметка</span><small>Необязательно</small><b>⌄</b></summary><textarea id="'+descriptionId+'" rows="2" maxlength="1200" placeholder="Добавь детали, если это нужно…">'+esc(description)+'</textarea></details>';
+}
+function bindTaskStudio(root,{nameId,iconId,timeId,weightId}){
+ bindTimePicker(root,timeId);
+ const iconInput=root.querySelector("#"+iconId),iconCurrent=root.querySelector("#"+iconId+"-current"),iconOpen=root.querySelector("#"+iconId+"-open"),iconGrid=root.querySelector("#"+iconId+"-grid"),weightInput=root.querySelector("#"+weightId);
+ iconOpen?.addEventListener("click",()=>{iconGrid.hidden=!iconGrid.hidden});
+ root.querySelectorAll("[data-task-icon-option]").forEach(button=>button.onclick=()=>{
+  iconInput.value=button.dataset.taskIconOption;iconCurrent.textContent=button.dataset.taskIconOption;
+  root.querySelectorAll("[data-task-icon-option]").forEach(item=>{const selected=item===button;item.classList.toggle("is-selected",selected);item.setAttribute("aria-pressed",String(selected))});
+  iconGrid.hidden=true;
+ });
+ root.querySelectorAll("[data-task-priority]").forEach(button=>button.onclick=()=>{
+  weightInput.value=button.dataset.taskPriority;
+  root.querySelectorAll("[data-task-priority]").forEach(item=>{const selected=item===button;item.classList.toggle("is-selected",selected);item.setAttribute("aria-pressed",String(selected))});
+ });
+ root.querySelectorAll("[data-task-suggestion]").forEach(button=>button.onclick=()=>{
+  root.querySelector("#"+nameId).value=button.dataset.taskSuggestion;
+  iconInput.value=button.dataset.taskIcon||"";iconCurrent.textContent=iconInput.value||"✦";
+  root.querySelectorAll("[data-task-icon-option]").forEach(item=>item.classList.toggle("is-selected",item.dataset.taskIconOption===iconInput.value));
+  iconGrid.hidden=true;button.closest("details")?.removeAttribute("open");
+ });
+}
+
 function openAdd(sid){
- const pageScrollY=window.scrollY;
- const el=modal('<h2>Новая задача</h2>'+taskNameMarkup("new-task","new-task-icon","new-task-time")+taskSuggestionMarkup(sid)+'<div class="field"><label>Важность</label><select id="weight"><option value="1">Обычная</option><option value="2">Важная</option><option value="3">Приоритетная</option></select></div><p class="form-error" id="task-error" role="alert" hidden></p><button class="primary" id="save-task" type="button">Добавить задачу</button>');
- const input=el.querySelector("#new-task"),icon=el.querySelector("#new-task-icon"),weight=el.querySelector("#weight"),time=el.querySelector("#new-task-time"),error=el.querySelector("#task-error"),saveButton=el.querySelector("#save-task");bindTimePicker(el,"new-task-time");
+ const pageScrollY=window.scrollY,section=getDay(selectedDate)?.sections?.find(item=>item.id===sid);
+ if(!section)return;
+ const el=modal('<div class="task-studio-heading"><span class="task-studio-kicker">TASK STUDIO</span><h2>Новая задача</h2><p>Добавь действие в свой план и выбери, когда ему уделить внимание.</p></div>'+taskStudioMarkup({nameId:"new-task",iconId:"new-task-icon",timeId:"new-task-time",weightId:"weight",descriptionId:"task-description",sectionName:section.icon+" "+section.name})+taskSuggestionMarkup(sid)+'<p class="form-error" id="task-error" role="alert" hidden></p><div class="task-studio-actions"><button class="primary" id="save-task" type="button">Добавить задачу</button></div>');
+ const input=el.querySelector("#new-task"),icon=el.querySelector("#new-task-icon"),weight=el.querySelector("#weight"),time=el.querySelector("#new-task-time"),description=el.querySelector("#task-description"),error=el.querySelector("#task-error"),saveButton=el.querySelector("#save-task");
+ bindTaskStudio(el,{nameId:"new-task",iconId:"new-task-icon",timeId:"new-task-time",weightId:"weight"});
  let saving=false;
  const showError=message=>{error.textContent=message;error.hidden=!message};
  const restorePosition=()=>requestAnimationFrame(()=>window.scrollTo(0,pageScrollY));
@@ -1505,24 +1522,17 @@ function openAdd(sid){
   if(saving)return false;
   const name=String(input.value||"").trim();
   if(!name){showError("Введи название задачи.");input.focus();return false}
-  const day=getDay(),section=day?.sections?.find(item=>item.id===sid);
-  if(!section){showError("Не удалось найти раздел. Закрой окно и попробуй снова.");return false}
-  const task={id:crypto.randomUUID(),name,icon:icon.value.trim(),time:time.value,weight:Number(weight.value)||1,description:"",done:false,status:"pending",oneOff:true};
-  section.tasks.push(task);saving=true;saveButton.disabled=true;saveButton.textContent="Сохранение…";showError("");
-  try{
-   await save(true);
-   el.remove();render();restorePosition();return true;
-  }catch{
-   section.tasks=section.tasks.filter(item=>item.id!==task.id);
-   showError("Не удалось сохранить задачу. Изменения отменены. Попробуй ещё раз.");return false;
-  }finally{
-   if(saveButton.isConnected){saving=false;saveButton.disabled=false;saveButton.textContent="Добавить задачу"}
-  }
+  const day=getDay(selectedDate),target=day?.sections?.find(item=>item.id===sid);
+  if(!target){showError("Не удалось найти раздел. Закрой окно и попробуй снова.");return false}
+  const task={id:crypto.randomUUID(),name,icon:icon.value.trim(),time:time.value,weight:Number(weight.value)||1,description:description.value.trim(),done:false,status:"pending",oneOff:true};
+  target.tasks.push(task);saving=true;saveButton.disabled=true;saveButton.textContent="Добавляем…";showError("");
+  try{await save(true);el.remove();render();restorePosition();return true}
+  catch(errorSaving){target.tasks=target.tasks.filter(item=>item.id!==task.id);showError("Не удалось сохранить задачу. Изменения отменены. Попробуй ещё раз.");console.error(errorSaving);return false}
+  finally{if(saveButton.isConnected){saving=false;saveButton.disabled=false;saveButton.textContent="Добавить задачу"}}
  };
  saveButton.onclick=()=>{void add()};
  input.addEventListener("input",()=>showError(""));
  input.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();void add()}});
- el.querySelectorAll("[data-task-suggestion]").forEach(button=>button.onclick=()=>{input.value=button.dataset.taskSuggestion;icon.value=button.dataset.taskIcon||"";button.closest("details").open=false;showError("");input.focus()});
 }
 function installUX(){document.addEventListener("gesturestart",e=>e.preventDefault(),{passive:false});document.addEventListener("gesturechange",e=>e.preventDefault(),{passive:false});document.addEventListener("gestureend",e=>e.preventDefault(),{passive:false});document.addEventListener("contextmenu",e=>{if(!e.target.closest("input,textarea,[contenteditable=true]"))e.preventDefault()});}
 if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});installUX();installLongPress();initStorage().then(render).catch(e=>{console.error(e);app.innerHTML='<main class="shell"><section class="panel empty-day"><h2>Не удалось безопасно загрузить данные</h2><p class="subtle">Приложение остановило загрузку, чтобы не заменить сохранённую информацию устаревшей копией. Не очищай данные сайта. Попробуй перезапустить приложение и сохрани резервную копию после восстановления доступа.</p></section></main>'});
