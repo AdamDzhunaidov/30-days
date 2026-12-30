@@ -287,8 +287,18 @@ async function compressBackgroundImage(file){
   const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round((image.naturalWidth||image.width)*scale));canvas.height=Math.max(1,Math.round((image.naturalHeight||image.height)*scale));
   const context=canvas.getContext("2d");if(!context)throw new Error("Не удалось подготовить изображение");
   context.drawImage(image,0,0,canvas.width,canvas.height);
-  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.84));
+  let blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.84));
   if(!blob)throw new Error("Не удалось сжать изображение. Попробуй другой файл.");
+  if(blob.size>5.5*1024*1024){
+   const compact=document.createElement("canvas"),compactScale=.78;
+   compact.width=Math.max(1,Math.round(canvas.width*compactScale));compact.height=Math.max(1,Math.round(canvas.height*compactScale));
+   const compactContext=compact.getContext("2d");if(!compactContext)throw new Error("Не удалось оптимизировать изображение");
+   compactContext.drawImage(canvas,0,0,compact.width,compact.height);
+   const compactBlob=await new Promise(resolve=>compact.toBlob(resolve,"image/jpeg",.72));
+   if(!compactBlob)throw new Error("Не удалось оптимизировать изображение");
+   blob=compactBlob;
+  }
+  if(blob.size>6*1024*1024)throw new Error("Изображение слишком детализированное. Выбери фотографию поменьше.");
   return blob;
  }finally{URL.revokeObjectURL(source)}
 }
@@ -1059,7 +1069,10 @@ function bindWallpaperSettings(){
   try{saveBackgroundSettings();applyWallpaperLayer();refresh();show("Фон применён ко всему приложению.")}catch(error){show("Не удалось сохранить настройку фона.",true)}
  });
  slider.oninput=()=>{
-  backgroundSettings.dim=Number(slider.value);saveBackgroundSettings();applyWallpaperLayer();refresh();
+  const previous=backgroundSettings.dim,next=Number(slider.value);
+  backgroundSettings.dim=next;
+  try{saveBackgroundSettings();applyWallpaperLayer();refresh()}
+  catch(error){backgroundSettings.dim=previous;slider.value=String(previous);refresh();show("Не удалось сохранить настройку затемнения.",true)}
  };
  fileInput.onchange=async()=>{
   const file=fileInput.files?.[0];if(!file)return;
