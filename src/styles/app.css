@@ -761,3 +761,10 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 .metric-setting-actions .mini{min-height:29px;padding:4px 7px;font-size:10px}
 .challenge-card-footer .challenge-card-delete{min-width:30px;font-size:17px}
 @media(max-width:370px){.metric-setting-menu-content{width:148px}.metric-setting-actions .mini{font-size:9px;padding:4px 5px}}
+
+/* Appearance settings — theme and wallpaper share one visual group */
+.appearance-panel .wallpaper-settings{margin-top:20px;padding-top:17px;border-top:1px solid var(--line-soft)}
+.wallpaper-subheading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:5px}
+.wallpaper-subheading h3{margin:0;font-size:15px;letter-spacing:-.02em}
+.wallpaper-subheading .appearance-kicker{flex:none}
+.appearance-panel .wallpaper-preview{margin-top:12px}
