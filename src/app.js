@@ -781,6 +781,13 @@ app.querySelectorAll("[data-sleep-part]").forEach(input=>input.onchange=()=>{
  if(duration)duration.textContent=start&&end?sleepDurationText(start,end):"Выбери время отбоя и подъёма";
  hidden.dispatchEvent(new Event("change",{bubbles:true}));
 });
+app.querySelectorAll("[data-screen-time-part]").forEach(input=>input.onchange=()=>{
+ const hours=app.querySelector('[data-screen-time-part="hours"]')?.value??"",minutes=app.querySelector('[data-screen-time-part="minutes"]')?.value??"",hidden=app.querySelector("#metric-screenTime");
+ if(hours!==""&&(!Number.isInteger(Number(hours))||Number(hours)<0||Number(hours)>23)){input.value="";return}
+ if(minutes!==""&&(!Number.isInteger(Number(minutes))||Number(minutes)<0||Number(minutes)>59)){input.value="";return}
+ hidden.value=hours!==""||minutes!==""?(String(Number(hours)||0)+" ч "+String(Number(minutes)||0)+" мин"):"";
+ hidden.dispatchEvent(new Event("change",{bubbles:true}));
+});
 app.querySelectorAll("[data-workout-choice]").forEach(button=>button.onclick=()=>{
  const input=app.querySelector("#metric-workout");if(!input)return;
  input.value=button.dataset.workoutChoice;
@@ -791,7 +798,8 @@ app.querySelectorAll("[data-prayer-toggle]").forEach(button=>button.onclick=asyn
  const day=db.days?.[selectedDate];if(!day)return;
  const keys=["fajr","dhuhr","asr","maghrib","isha"],key=button.dataset.prayerToggle;
  const previous=JSON.stringify({checks:day.prayerChecks,metrics:day.metrics?{...day.metrics}:undefined});
- const checks=isRecord(day.prayerChecks)?{...day.prayerChecks}:Object.fromEntries(keys.map(item=>[item,null]));
+ const hadChecks=isRecord(day.prayerChecks),checks=hadChecks?{...day.prayerChecks}:Object.fromEntries(keys.map(item=>[item,null]));
+ if(!hadChecks&&String(day.metrics?.prayers??"").trim()!==""&&Number.isFinite(Number(day.metrics.prayers)))checks._legacyCount=Number(day.metrics.prayers);
  checks[key]=checks[key]===true?false:true;day.prayerChecks=checks;
  const known=keys.filter(item=>typeof checks[item]==="boolean").length,done=keys.filter(item=>checks[item]===true).length;
  if(known===5){if(!isRecord(day.metrics))day.metrics={};day.metrics.prayers=String(done)}
@@ -843,8 +851,10 @@ function persistDayField(date,collection,id,value,input){
 }
 
 function parseSleepMetric(value){
- const match=String(value||"").match(/(\d{1,2}:\d{2})\s*[—–-]\s*(\d{1,2}:\d{2})/);
- return match?{start:match[1],end:match[2]}:{start:"",end:""};
+ const raw=String(value||""),match=raw.match(/(\d{1,2}:\d{2})\s*[—–-]\s*(\d{1,2}:\d{2})/);
+ if(match)return{start:match[1],end:match[2]};
+ const startOnly=raw.match(/Лёг\s+(\d{1,2}:\d{2})/i),endOnly=raw.match(/Проснулся\s+(\d{1,2}:\d{2})/i);
+ return{start:startOnly?startOnly[1]:"",end:endOnly?endOnly[1]:""};
 }
 function sleepDurationText(start,end){
  if(!start||!end)return"Выбери время отбоя и подъёма";
@@ -858,8 +868,8 @@ function metricSleepMarkup(d){
 }
 function metricPrayerMarkup(d){
  const names=[["fajr","Фаджр"],["dhuhr","Зухр"],["asr","Аср"],["maghrib","Магриб"],["isha","Иша"]];
- const checks=isRecord(d.prayerChecks)?d.prayerChecks:null,done=checks?names.filter(([key])=>checks[key]===true).length:0,known=checks?names.filter(([key])=>typeof checks[key]==="boolean").length:0,legacy=!checks&&String(d.metrics?.prayers??"").trim()!==""?Number(d.metrics.prayers):null;
- const summary=checks?(known===5?done+" из 5 выполнено":"Отмечено "+done+" · не уточнено "+(5-known)):legacy!==null?"Ранее указано: "+legacy+"/5 · отметь конкретные молитвы":"Отметь выполненные молитвы";
+ const checks=isRecord(d.prayerChecks)?d.prayerChecks:null,done=checks?names.filter(([key])=>checks[key]===true).length:0,known=checks?names.filter(([key])=>typeof checks[key]==="boolean").length:0,legacy=checks&&Number.isFinite(Number(checks._legacyCount))?Number(checks._legacyCount):!checks&&String(d.metrics?.prayers??"").trim()!==""?Number(d.metrics.prayers):null;
+ const summary=checks?(known===5?done+" из 5 выполнено":legacy!==null?"Ранее было "+legacy+"/5 · отмечено "+done+" · не уточнено "+(5-known):"Отмечено "+done+" · не уточнено "+(5-known)):legacy!==null?"Ранее указано: "+legacy+"/5 · отметь конкретные молитвы":"Отметь выполненные молитвы";
  return '<div class="field metric-card prayer-metric-card"><div class="metric-card-heading"><span class="metric-icon metric-icon-prayer">✧</span><span><strong>Намазы</strong><small data-prayer-summary>'+esc(summary)+'</small></span><b class="metric-card-value" data-prayer-count>'+done+'/5</b></div><div class="prayer-toggles">'+names.map(([key,label])=>'<button type="button" class="prayer-toggle '+(checks?.[key]===true?"is-checked":"")+'" data-prayer-toggle="'+key+'" aria-pressed="'+(checks?.[key]===true)+'"><span class="prayer-toggle-mark">'+(checks?.[key]===true?"✓":"")+'</span><small>'+label+'</small></button>').join("")+'</div><input type="hidden" id="metric-prayers" data-metric="prayers" value="'+esc(d.metrics?.prayers||"")+'"></div>';
 }
 function metricNumericMarkup(label,id,unit,placeholder,d,icon,step,max){
@@ -869,6 +879,17 @@ function metricNumericMarkup(label,id,unit,placeholder,d,icon,step,max){
 function metricTextMarkup(label,id,placeholder,d,icon,unit){
  const raw=String(d.metrics?.[id]??"");
  return '<div class="field metric-card metric-text-card"><div class="metric-card-heading"><span class="metric-icon">'+icon+'</span><span><strong>'+label+'</strong><small>'+unit+'</small></span></div><input id="metric-'+id+'" data-metric="'+id+'" type="text" maxlength="'+({workout:120,screenTime:40,energy:80}[id]||120)+'" value="'+esc(raw)+'" placeholder="'+placeholder+'"></div>';
+}
+function parseScreenTimeMetric(value){
+ const raw=String(value||""),clock=raw.match(/(\d{1,2}):(\d{2})/);
+ if(clock)return{hours:Math.min(23,Number(clock[1])||0),minutes:Math.min(59,Number(clock[2])||0),legacy:""};
+ const parts=raw.match(/(\d+)\s*(?:ч|час[а-я]*)\s*(\d+)?\s*(?:мин[а-я]*)?/i);
+ if(parts)return{hours:Math.min(23,Number(parts[1])||0),minutes:Math.min(59,Number(parts[2])||0),legacy:""};
+ return{hours:"",minutes:"",legacy:raw};
+}
+function metricScreenTimeMarkup(d){
+ const raw=String(d.metrics?.screenTime||""),parsed=parseScreenTimeMetric(raw);
+ return '<div class="field metric-card metric-screen-time-card"><div class="metric-card-heading"><span class="metric-icon">◴</span><span><strong>Экранное время</strong><small>За весь день</small></span></div><div class="screen-time-inputs"><label><span>Часы</span><input type="number" min="0" max="23" step="1" data-screen-time-part="hours" value="'+esc(parsed.hours)+'" placeholder="0"></label><label><span>Минуты</span><input type="number" min="0" max="59" step="5" data-screen-time-part="minutes" value="'+esc(parsed.minutes)+'" placeholder="0"></label></div>'+(parsed.legacy?'<small class="metric-legacy-note">Сохранённая запись: '+esc(parsed.legacy)+'. Введи часы и минуты, чтобы обновить её.</small>':'')+'<input id="metric-screenTime" type="hidden" data-metric="screenTime" value="'+esc(raw)+'"></div>';
 }
 function metricWorkoutMarkup(d){
  const value=String(d.metrics?.workout||""),choices=["Силовая","Кардио","Прогулка","Растяжка","Отдых"];
@@ -883,7 +904,7 @@ function metric(label,id,placeholder,d){
  if(id==="quran")return metricNumericMarkup(label,id,"страниц","0",d,"▤",1,10000);
  if(id==="scrolling")return metricNumericMarkup(label,id,"минут","0",d,"◷",5,1440);
  if(id==="workout")return metricWorkoutMarkup(d);
- if(id==="screenTime")return metricTextMarkup(label,id,placeholder,d,"◴","часы и минуты");
+ if(id==="screenTime")return metricScreenTimeMarkup(d);
  if(id==="energy")return metricTextMarkup(label,id,placeholder,d,"✧","самочувствие по твоей шкале");
  return metricTextMarkup(label,id,placeholder,d,"✦","");
 }
