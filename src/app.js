@@ -970,7 +970,7 @@ function metricPrayerMarkup(d){
 }
 function metricNumericMarkup(label,id,unit,placeholder,d,icon,step,max){
  const raw=String(d.metrics?.[id]??""),maxValue=NUMERIC_METRIC_LIMITS[id]||max;
- return '<div class="field metric-card metric-numeric-card"><div class="metric-card-heading"><span class="metric-icon">'+icon+'</span><span><strong>'+label+'</strong><small>'+unit+'</small></span></div><div class="metric-stepper"><button type="button" class="metric-step-button" data-metric-step="'+id+'" data-delta="-'+step+'" aria-label="Уменьшить: '+label+'">−</button><input id="metric-'+id+'" data-metric="'+id+'" type="number" min="0" max="'+maxValue+'" step="1" inputmode="numeric" data-metric-max="'+maxValue+'" value="'+esc(raw)+'" placeholder="'+placeholder+'" aria-label="'+label+'"><button type="button" class="metric-step-button metric-step-plus" data-metric-step="'+id+'" data-delta="'+step+'" aria-label="Увеличить: '+label+'">＋</button></div></div>';
+ return '<div class="field metric-card metric-numeric-card"><div class="metric-card-heading"><span class="metric-icon">'+icon+'</span><span><strong>'+label+'</strong><small>'+unit+'</small></span></div><div class="metric-direct-entry"><input id="metric-'+id+'" class="metric-direct-input" data-metric="'+id+'" type="number" min="0" max="'+maxValue+'" step="1" inputmode="numeric" data-metric-max="'+maxValue+'" value="'+esc(raw)+'" placeholder="'+placeholder+'" aria-label="'+label+'"><span class="metric-direct-unit">'+unit+'</span></div></div>';
 }
 function metricTextMarkup(label,id,placeholder,d,icon,unit){
  const raw=String(d.metrics?.[id]??"");
@@ -988,8 +988,9 @@ function metricScreenTimeMarkup(d){
  return '<div class="field metric-card metric-screen-time-card"><div class="metric-card-heading"><span class="metric-icon">◴</span><span><strong>Экранное время</strong><small>За весь день</small></span></div><div class="screen-time-inputs"><label><span>Часы</span><input type="number" min="0" max="23" step="1" data-screen-time-part="hours" value="'+esc(parsed.hours)+'" placeholder="0"></label><label><span>Минуты</span><input type="number" min="0" max="59" step="5" data-screen-time-part="minutes" value="'+esc(parsed.minutes)+'" placeholder="0"></label></div>'+(parsed.legacy?'<small class="metric-legacy-note">Сохранённая запись: '+esc(parsed.legacy)+'. Введи часы и минуты, чтобы обновить её.</small>':'')+'<input id="metric-screenTime" type="hidden" data-metric="screenTime" value="'+esc(raw)+'"></div>';
 }
 function metricWorkoutMarkup(d){
- const value=String(d.metrics?.workout||""),choices=["Силовая","Кардио","Прогулка","Растяжка","Отдых"];
- return '<div class="field metric-card metric-workout-card"><div class="metric-card-heading"><span class="metric-icon">✦</span><span><strong>Тренировка и активность</strong><small>Выбери тип или напиши свой вариант</small></span></div><div class="workout-choices">'+choices.map(choice=>'<button type="button" data-workout-choice="'+choice+'" class="'+(value.toLowerCase()===choice.toLowerCase()?"is-selected":"")+'">'+choice+'</button>').join("")+'</div><input id="metric-workout" data-metric="workout" type="text" maxlength="120" value="'+esc(value)+'" placeholder="Например, силовая / отдых"></div>';
+ const value=String(d.metrics?.workout||""),note=String(d.metrics?.workoutNote||""),choices=["Силовая","Кардио","Прогулка","Растяжка","Отдых"];
+ const custom=value&&!choices.includes(value)?'<option value="'+esc(value)+'" selected>'+esc(value)+'</option>':"";
+ return '<div class="field metric-card metric-workout-card"><div class="metric-card-heading"><span class="metric-icon">✦</span><span><strong>Активность дня</strong><small>Выбери один основной вариант</small></span></div><select id="metric-workout" data-metric="workout" class="metric-workout-select"><option value="">Не выбрано</option>'+custom+choices.map(choice=>'<option value="'+choice+'" '+(value===choice?"selected":"")+'>'+choice+'</option>').join("")+'</select><input id="metric-workoutNote" data-metric="workoutNote" class="metric-workout-note" type="text" maxlength="160" value="'+esc(note)+'" placeholder="Дополнение — например, тренировка спины"></div>';
 }
 function metric(label,id,placeholder,d){
  if(id==="sleep")return metricSleepMarkup(d);
@@ -997,7 +998,7 @@ function metric(label,id,placeholder,d){
  if(id==="calories")return metricNumericMarkup(label,id,"ккал","0",d,"◉",100,20000);
  if(id==="protein")return metricNumericMarkup(label,id,"граммов","0",d,"◌",5,1000);
  if(id==="steps")return metricNumericMarkup(label,id,"шагов","0",d,"↗",500,200000);
- if(id==="quran")return metricNumericMarkup(label,id,"страниц","0",d,"▤",1,10000);
+ if(id==="quran")return metricNumericMarkup(label,id,"прочитано страниц","0",d,"▤",1,10000);
  if(id==="scrolling")return metricNumericMarkup(label,id,"минут","0",d,"◷",5,1440);
  if(id==="workout")return metricWorkoutMarkup(d);
  if(id==="screenTime")return metricScreenTimeMarkup(d);
@@ -1702,18 +1703,45 @@ function taskSuggestionMarkup(sid){const items=TASK_RECOMMENDATIONS[sid];if(!ite
 
 function taskStudioMarkup(options={}){
  const {nameId,iconId,timeId,weightId,descriptionId,name="",icon="",time="",weight=1,description="",sectionName="Задача",descriptionOpen=false}=options;
- const icons=["✦","🌅","🤲","🛏️","💧","🚿","📖","📝","💪","🏃","🏋️","🚴","🧘","🥗","🍳","💻","📚","🎯","⭐","🌙","🧹","🎨","🕌","🚶","🧠","☀️","🧴","🪥"];
- const iconGrid=icons.map(value=>'<button type="button" class="task-icon-option '+(value===icon?"is-selected":"")+'" data-task-icon-option="'+value+'" aria-label="Значок '+value+'" aria-pressed="'+(value===icon)+'">'+value+'</button>').join("");
+ const groups=[
+  {id:"all",label:"Все",icons:["✦","🌅","🤲","🛏️","💧","🚿","📖","📝","💪","🏃","🏋️","🚴","🧘","🥗","🍳","💻","📚","🎯","⭐","🌙","🧹","🎨","🕌","🚶","🧠","☀️","🧴","🪥"]},
+  {id:"morning",label:"Утро",icons:["🌅","🤲","🛏️","💧","🚿","☀️","🧴","🪥"]},
+  {id:"work",label:"Работа",icons:["📝","💻","📚","📖","🎯"]},
+  {id:"activity",label:"Активность",icons:["💪","🏃","🏋️","🚴","🧘","🚶"]},
+  {id:"personal",label:"Личное",icons:["🥗","🍳","🧹","🎨","🧠","🌙"]},
+  {id:"spiritual",label:"Духовное",icons:["🤲","🕌","📖","⭐"]}
+ ];
+ const allIcons=[...new Set(groups.slice(1).flatMap(group=>group.icons))];
+ const categories=groups.map(group=>'<button type="button" class="task-icon-category '+(group.id==="all"?"is-active":"")+'" data-task-icon-category="'+group.id+'" aria-pressed="'+(group.id==="all")+'">'+group.label+'</button>').join("");
+ const iconGrid=allIcons.map(value=>{
+  const category=groups.slice(1).find(group=>group.icons.includes(value))?.id||"all";
+  return '<button type="button" class="task-icon-option '+(value===icon?"is-selected":"")+'" data-task-icon-option="'+value+'" data-icon-category="'+category+'" aria-label="Значок '+value+'" aria-pressed="'+(value===icon)+'">'+value+'</button>';
+ }).join("");
  const priorities=[{value:1,title:"Обычная",hint:"В своём темпе"},{value:2,title:"Важная",hint:"Стоит выполнить"},{value:3,title:"Приоритет",hint:"В первую очередь"}];
- return '<div class="task-studio-context"><span class="task-studio-context-mark">✦</span><span><small>ЗАДАЧА ДЛЯ РАЗДЕЛА</small><strong>'+esc(sectionName)+'</strong></span></div>'+
- '<div class="task-studio-name field"><div class="task-field-head"><label for="'+nameId+'">Название задачи</label>'+timePickerMarkup(timeId,time)+'</div><div class="task-studio-name-row"><button type="button" class="task-icon-picker" id="'+iconId+'-open" aria-label="Выбрать значок" aria-expanded="false"><span id="'+iconId+'-current">'+esc(icon||"✦")+'</span><small>Значок</small><b>⌄</b></button><input type="text" id="'+nameId+'" maxlength="120" value="'+esc(name)+'" placeholder="Например, утренняя зарядка" autocomplete="off"></div><input type="hidden" id="'+iconId+'" value="'+esc(icon)+'"><div class="task-icon-grid" id="'+iconId+'-grid" hidden>'+iconGrid+'</div></div>'+
+ return '<div class="task-studio-context"><span class="task-studio-context-mark">✦</span><span><small>РАЗДЕЛ</small><strong>'+esc(sectionName)+'</strong></span></div>'+
+ '<div class="task-studio-name field"><div class="task-field-head"><label for="'+nameId+'">Название задачи</label>'+timePickerMarkup(timeId,time)+'</div><div class="task-studio-name-row"><button type="button" class="task-icon-picker" id="'+iconId+'-open" aria-label="Выбрать значок" aria-expanded="false"><span id="'+iconId+'-current">'+esc(icon||"✦")+'</span><small>Значок</small></button><input type="text" id="'+nameId+'" maxlength="120" value="'+esc(name)+'" placeholder="Например, утренняя зарядка" autocomplete="off"></div><input type="hidden" id="'+iconId+'" value="'+esc(icon)+'"><div class="task-icon-grid-wrap" id="'+iconId+'-grid" hidden><label class="task-icon-search-wrap"><span>⌕</span><input type="search" id="'+iconId+'-search" placeholder="Найти значок" autocomplete="off"></label><div class="task-icon-categories">'+categories+'</div><div class="task-icon-grid">'+iconGrid+'</div></div></div>'+
  '<div class="task-priority-block"><div class="task-studio-label">Важность</div><div class="task-priority-options" role="group" aria-label="Важность задачи">'+priorities.map(item=>'<button type="button" class="task-priority-option '+(Number(weight)===item.value?"is-selected":"")+'" data-task-priority="'+item.value+'" aria-pressed="'+(Number(weight)===item.value)+'"><strong>'+item.title+'</strong><small>'+item.hint+'</small></button>').join("")+'</div><input type="hidden" id="'+weightId+'" value="'+(Number(weight)||1)+'"></div>'+
  '<details class="task-extra-details" '+(descriptionOpen?"open":"")+'><summary><span>Описание и заметка</span><small>Необязательно</small><b>⌄</b></summary><textarea id="'+descriptionId+'" rows="2" maxlength="1200" placeholder="Добавь детали, если это нужно…">'+esc(description)+'</textarea></details>';
 }
 function bindTaskStudio(root,{nameId,iconId,timeId,weightId}){
  bindTimePicker(root,timeId);
- const iconInput=root.querySelector("#"+iconId),iconCurrent=root.querySelector("#"+iconId+"-current"),iconOpen=root.querySelector("#"+iconId+"-open"),iconGrid=root.querySelector("#"+iconId+"-grid"),weightInput=root.querySelector("#"+weightId);
- iconOpen?.addEventListener("click",()=>{iconGrid.hidden=!iconGrid.hidden;iconOpen.setAttribute("aria-expanded",String(!iconGrid.hidden))});
+ const iconInput=root.querySelector("#"+iconId),iconCurrent=root.querySelector("#"+iconId+"-current"),iconOpen=root.querySelector("#"+iconId+"-open"),iconGrid=root.querySelector("#"+iconId+"-grid"),iconSearch=root.querySelector("#"+iconId+"-search"),weightInput=root.querySelector("#"+weightId);
+ let activeCategory="all";
+ const filterIcons=()=>{
+  const query=String(iconSearch?.value||"").trim().toLowerCase();
+  root.querySelectorAll("[data-task-icon-option]").forEach(button=>{
+   const categoryMatch=activeCategory==="all"||button.dataset.iconCategory===activeCategory;
+   const queryMatch=!query||button.dataset.taskIconOption.toLowerCase().includes(query);
+   button.hidden=!(categoryMatch&&queryMatch);
+  });
+ };
+ iconOpen?.addEventListener("click",()=>{iconGrid.hidden=!iconGrid.hidden;iconOpen.setAttribute("aria-expanded",String(!iconGrid.hidden));if(!iconGrid.hidden)iconSearch?.focus()});
+ iconSearch?.addEventListener("input",filterIcons);
+ root.querySelectorAll("[data-task-icon-category]").forEach(button=>button.onclick=()=>{
+  activeCategory=button.dataset.taskIconCategory;
+  root.querySelectorAll("[data-task-icon-category]").forEach(item=>{const selected=item===button;item.classList.toggle("is-active",selected);item.setAttribute("aria-pressed",String(selected))});
+  filterIcons();
+ });
  root.querySelectorAll("[data-task-icon-option]").forEach(button=>button.onclick=()=>{
   iconInput.value=button.dataset.taskIconOption;iconCurrent.textContent=button.dataset.taskIconOption;
   root.querySelectorAll("[data-task-icon-option]").forEach(item=>{const selected=item===button;item.classList.toggle("is-selected",selected);item.setAttribute("aria-pressed",String(selected))});
@@ -1727,7 +1755,7 @@ function bindTaskStudio(root,{nameId,iconId,timeId,weightId}){
   root.querySelector("#"+nameId).value=button.dataset.taskSuggestion;
   iconInput.value=button.dataset.taskIcon||"";iconCurrent.textContent=iconInput.value||"✦";
   root.querySelectorAll("[data-task-icon-option]").forEach(item=>item.classList.toggle("is-selected",item.dataset.taskIconOption===iconInput.value));
-  iconGrid.hidden=true;button.closest("details")?.removeAttribute("open");
+  iconGrid.hidden=true;iconOpen.setAttribute("aria-expanded","false");button.closest("details")?.removeAttribute("open");
  });
 }
 
