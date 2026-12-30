@@ -119,10 +119,12 @@ function openReflectionItemDelete(id){
  };
 }
 function openReflectionDefaults(){
- const el=modal('<div class="reflection-default-mark">✦</div><h2>Вернуть стандартные пункты?</h2><p>Три стандартных вопроса снова появятся в итогах дня. Твои собственные ответы и пользовательские пункты не будут удалены из истории.</p><div class="reflection-delete-actions"><button type="button" class="primary" id="reflection-defaults-confirm">Вернуть стандартные</button><button type="button" class="secondary" id="reflection-defaults-cancel">Отмена</button></div>');
+ const el=modal('<div class="reflection-default-mark">✦</div><h2>Вернуть стандартные пункты?</h2><p>Три стандартных вопроса снова появятся в итогах дня. Твои собственные вопросы уйдут в архив вместе с названиями, а все ответы останутся в истории.</p><div class="reflection-delete-actions"><button type="button" class="primary" id="reflection-defaults-confirm">Вернуть стандартные</button><button type="button" class="secondary" id="reflection-defaults-cancel">Отмена</button></div>');
  const button=el.querySelector("#reflection-defaults-confirm");el.querySelector("#reflection-defaults-cancel").onclick=()=>el.remove();
  button.onclick=async()=>{
-  button.disabled=true;const items=defaultReflectionItems(),ids=new Set(items.map(item=>item.id)),archive=(db.reflectionItemArchive||[]).filter(item=>!ids.has(item.id));
+  button.disabled=true;
+  const items=defaultReflectionItems(),defaultIds=new Set(items.map(item=>item.id)),currentCustom=(db.reflectionItems||[]).filter(item=>!defaultIds.has(item.id)).map(item=>({...item,archivedAt:new Date().toISOString()}));
+  const archive=(db.reflectionItemArchive||[]).filter(item=>!defaultIds.has(item.id)&&!currentCustom.some(active=>active.id===item.id)).concat(currentCustom);
   const saved=await persistReflectionItems(items,archive);if(saved)el.remove();else button.disabled=false;
  };
 }
