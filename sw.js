@@ -1,5 +1,5 @@
-const CACHE="30-days-shell-v60";
-const FILES=["./","./index.html","./manifest.json","./src/app.js?v=57","./src/styles/app.css?v=45","./assets/icons/icon-192.svg"];
+const CACHE="30-days-shell-v61";
+const FILES=["./","./index.html","./manifest.json?v=2","./manifest.json","./src/app.js?v=57","./src/styles/app.css?v=45","./assets/icons/icon-192.svg","./assets/icons/icon-180.png?v=2","./assets/icons/icon-180.png"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(name=>name.startsWith("30-days-shell-")&&name!==CACHE).map(name=>caches.delete(name)))).then(()=>self.clients.claim())));
 self.addEventListener("fetch",event=>{
@@ -7,7 +7,7 @@ self.addEventListener("fetch",event=>{
  if(request.method!=="GET"||new URL(request.url).origin!==location.origin)return;
  const url=new URL(request.url);
  const isDocument=request.mode==="navigate";
- const isAppAsset=url.pathname.endsWith("/src/app.js")||url.pathname.endsWith("/src/styles/app.css")||url.pathname.endsWith("/index.html");
+ const isAppAsset=url.pathname.endsWith("/src/app.js")||url.pathname.endsWith("/src/styles/app.css")||url.pathname.endsWith("/index.html")||url.pathname.endsWith("/manifest.json");
  if(!isDocument&&!isAppAsset)return;
  event.respondWith((async()=>{
   try{
