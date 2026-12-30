@@ -1040,6 +1040,13 @@ function parseDurationMinutes(value){
  const minuteMatch=raw.match(/(\d+)\s*(?:мин|мину[тты]*)/i);
  return minuteMatch?String(Math.min(1440,Number(minuteMatch[1])||0)):"";
 }
+function parseScreenTimeMetric(value){
+ const raw=String(value||""),clock=raw.match(/(\d{1,2}):(\d{2})/);
+ if(clock)return{hours:Math.min(99,Number(clock[1])||0),minutes:Math.min(59,Number(clock[2])||0)};
+ const parts=raw.match(/(\d+)\s*(?:ч|час[а-я]*)\s*(\d+)?\s*(?:мин[а-я]*)?/i);
+ if(parts)return{hours:Math.min(99,Number(parts[1])||0),minutes:Math.min(59,Number(parts[2])||0)};
+ return{hours:"",minutes:""};
+}
 function metricDurationMarkup(def,d,id=def.id,title=def.title){
  const raw=String(d.metrics?.[id]??""),colorStyle='--metric-accent:'+metricColorValue(def.color);
  if(def.durationFormat==="minutes"){
