@@ -693,3 +693,58 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 .metrics-items .prayer-toggles{gap:6px}.metrics-items .prayer-toggle{min-width:0;flex:1;padding:8px 3px}
 .metrics-items .metric-text-card input{width:100%;min-width:0;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);font:inherit}
 @media(max-width:390px){.metric-setting-row{flex-wrap:wrap}.metric-setting-copy{min-width:calc(100% - 55px)}.metric-setting-actions{width:100%;max-width:none;justify-content:flex-start;padding-left:44px}.metrics-items{gap:7px}.metrics-items .metric-card{padding:9px}.metrics-items .metric-direct-input{font-size:21px}.metric-reading-fields{gap:6px}}
+
+/* v0.44 — personal metric colors, editor and challenge actions */
+.metrics-items .metric-card{border-color:color-mix(in srgb,var(--metric-accent,var(--line)) 24%,var(--line))}
+.metrics-items .metric-icon{background:color-mix(in srgb,var(--metric-accent,var(--accent)) 23%,var(--panel2));color:var(--metric-accent,var(--accent))}
+.metrics-items .metric-direct-input:focus,.metrics-items .metric-text-card input:focus{border-color:var(--metric-accent,var(--accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--metric-accent,var(--accent)) 13%,transparent)}
+.metrics-items .metric-choice.is-selected{border-color:var(--metric-accent,var(--accent));background:color-mix(in srgb,var(--metric-accent,var(--accent)) 19%,var(--panel2));color:var(--text)}
+.metrics-glance-item{border-color:color-mix(in srgb,var(--metric-accent,var(--accent)) 20%,transparent)}
+.metrics-glance-item>span{color:var(--metric-accent,var(--muted))}
+.metric-settings-list{display:grid;gap:7px}
+.metric-setting-row{border-color:color-mix(in srgb,var(--metric-accent,var(--line)) 22%,var(--line-soft))}
+.metric-setting-icon{background:color-mix(in srgb,var(--metric-accent,var(--accent)) 22%,var(--panel2));color:var(--metric-accent,var(--accent))}
+.metric-setting-row .danger-mini{color:var(--danger-text)}
+.metric-settings-archive{margin-top:13px;border-top:1px solid var(--line-soft);padding-top:10px}
+.metric-settings-archive>summary{padding:7px 0;color:var(--muted);font-size:12px;font-weight:700}
+.metric-archived-row{opacity:.82}
+.metric-editor-heading{margin-bottom:13px}
+.metric-editor-kicker{display:block;margin:0 0 5px;color:var(--accent);font-size:9px;font-weight:850;letter-spacing:.16em}
+.metric-editor-identity{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;margin:5px 0 13px}
+.metric-editor-label{display:block;margin-bottom:7px;color:var(--muted);font-size:11px;font-weight:650}
+.metric-icon-current{display:flex;align-items:center;gap:9px;min-height:43px;padding:7px 11px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);color:var(--text)}
+.metric-icon-current>span{font-size:22px}
+.metric-icon-current small{color:var(--muted);font-size:10px}
+.metric-icon-picker[hidden]{display:none!important}
+.metric-icon-picker{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:0 0 13px;padding:10px;border:1px solid var(--line-soft);border-radius:13px;background:var(--panel2)}
+.metric-icon-option{display:grid;place-items:center;min-height:39px;border:1px solid transparent;border-radius:9px;background:transparent;font-size:21px}
+.metric-icon-option.is-selected{border-color:var(--accent);background:var(--accent2)}
+.metric-color-options{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:43px}
+.metric-color-option{display:grid;place-items:center;width:29px;height:29px;border:1px solid transparent;border-radius:50%;background:transparent}
+.metric-color-option span{display:block;width:19px;height:19px;border-radius:50%}
+.metric-color-option.is-selected{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 25%,transparent)}
+.metric-editor-help{margin:8px 0 12px;color:var(--muted);font-size:11px;line-height:1.45}
+.metric-duration-minutes .metric-direct-entry{max-width:230px}
+.metric-duration-minutes .metric-direct-input{max-width:180px}
+.metric-duration-minutes .metric-direct-unit{font-size:12px}
+.metric-reading-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.metric-reading-fields>.metric-card{min-width:0}
+.metric-reading-wrap.metric-span-wide .metric-reading-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.metric-reading-wrap:not(.metric-span-wide) .metric-card{border:0;background:transparent;padding:0}
+.metric-reading-wrap:not(.metric-span-wide) .metric-card-heading{margin-bottom:7px}
+.metric-reading-wrap:not(.metric-span-wide) .metric-direct-input{font-size:24px}
+.challenge-card-actions{display:flex;align-items:center;gap:5px}
+.challenge-card-footer .challenge-card-delete{color:var(--danger-text);background:color-mix(in srgb,var(--danger) 11%,var(--panel2))}
+.challenge-card-footer .challenge-card-delete:active{background:var(--danger-bg)}
+.challenge-detail-toolbar-actions{display:flex;align-items:center;gap:7px}
+.challenge-detail-toolbar .challenge-detail-delete{border-color:color-mix(in srgb,var(--danger) 32%,var(--line));background:color-mix(in srgb,var(--danger) 10%,var(--panel2));color:var(--danger-text)}
+@media(max-width:370px){
+ .metric-setting-row{align-items:flex-start;padding:8px;gap:6px}
+ .metric-setting-actions{max-width:112px;gap:3px}
+ .metric-setting-actions .mini{padding:4px 5px;font-size:9px}
+ .metric-editor-identity{grid-template-columns:1fr 1fr;gap:7px}
+ .metric-color-options{gap:3px}
+ .metric-color-option{width:26px;height:26px}
+ .metric-reading-fields{grid-template-columns:1fr}
+ .metric-reading-wrap.metric-span-wide .metric-reading-fields{grid-template-columns:1fr}
+}
