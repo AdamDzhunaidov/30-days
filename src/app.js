@@ -31,8 +31,103 @@ if(typeof window.matchMedia==="function"){
 }
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},threshold:70}}
+function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},reflectionItems:defaultReflectionItems(),threshold:70}}
 function isRecord(value){return !!value&&typeof value==="object"&&!Array.isArray(value)}
+
+function defaultReflectionItems(){
+ return[
+  {id:"good",title:"Что получилось хорошо?",type:"text",icon:"✦"},
+  {id:"improve",title:"Что улучшить завтра?",type:"text",icon:"↗"},
+  {id:"thought",title:"Главная мысль дня",type:"text",icon:"◌"}
+ ];
+}
+function normaliseReflectionItems(items){
+ const source=Array.isArray(items)?items:[],seen=new Set(),result=[];
+ for(const raw of source){
+  if(!isRecord(raw))continue;
+  const id=String(raw.id||"").trim().slice(0,80),title=String(raw.title||"").trim().slice(0,90),type=["text","number","scale","choice"].includes(raw.type)?raw.type:"text";
+  if(!id||!title||seen.has(id))continue;
+  seen.add(id);result.push({id,title,type,icon:String(raw.icon||"✦").slice(0,8)});
+ }
+ return result.slice(0,30);
+}
+function ensureReflectionItems(){
+ if(!Array.isArray(db.reflectionItems))db.reflectionItems=defaultReflectionItems();
+ else db.reflectionItems=normaliseReflectionItems(db.reflectionItems);
+}
+function reflectionTypeLabel(type){return type==="number"?"Число":type==="scale"?"Оценка 1–10":type==="choice"?"Да / нет":"Текст"}
+function reflectionFilledCount(day){
+ const answers=isRecord(day?.reflection)?day.reflection:{};
+ return(db.reflectionItems||[]).filter(item=>String(answers[item.id]??"").trim()!=="").length;
+}
+function reflectionFieldMarkup(item,day,index){
+ const value=String(day.reflection?.[item.id]??""),id="reflection-"+item.id;
+ let control="";
+ if(item.type==="number")control='<input id="'+esc(id)+'" type="number" step="1" inputmode="numeric" data-reflection="'+esc(item.id)+'" value="'+esc(value)+'" placeholder="Введи число">';
+ else if(item.type==="scale")control='<select id="'+esc(id)+'" data-reflection="'+esc(item.id)+'"><option value="">Выбрать оценку</option>'+Array.from({length:10},(_,i)=>String(i+1)).map(n=>'<option value="'+n+'" '+(value===n?"selected":"")+'>'+n+(n==="10"?" — максимум":"")+'</option>').join("")+'</select>';
+ else if(item.type==="choice")control='<select id="'+esc(id)+'" data-reflection="'+esc(item.id)+'"><option value="">Выбрать ответ</option><option value="Да" '+(value==="Да"?"selected":"")+'>Да</option><option value="Нет" '+(value==="Нет"?"selected":"")+'>Нет</option></select>';
+ else control='<textarea id="'+esc(id)+'" rows="2" maxlength="1600" data-reflection="'+esc(item.id)+'" placeholder="Запиши свои мысли…">'+esc(value)+'</textarea>';
+ return '<div class="reflection-item" data-reflection-item="'+esc(item.id)+'"><div class="reflection-item-heading"><span class="reflection-item-index">'+String(index+1).padStart(2,"0")+'</span><label for="'+esc(id)+'">'+esc(item.title)+'</label><small>'+esc(reflectionTypeLabel(item.type))+'</small></div>'+control+'</div>';
+}
+function refreshReflectionCount(date){
+ if(date!==selectedDate)return;
+ const day=db.days?.[date];if(!day)return;
+ const count=reflectionFilledCount(day),total=(db.reflectionItems||[]).length;
+ app.querySelectorAll(".reflection-summary-count").forEach(element=>element.textContent=count+"/"+total);
+}
+function reflectionPanelMarkup(day){
+ const items=Array.isArray(db.reflectionItems)?db.reflectionItems:[],count=reflectionFilledCount(day);
+ return '<details class="panel collapsible reflection-panel" data-panel="reflection" '+(detailsOpen.reflection?"open":"")+'><summary><span><strong>Итоги дня</strong><small>Твои мысли, выводы и личные заметки</small></span><b class="reflection-summary-count">'+count+'/'+items.length+'</b><i>⌄</i></summary><div class="reflection-panel-tools"><span>Настрой пункты под себя</span><button type="button" class="reflection-manage-button" data-reflection-manage>✦ Настроить</button></div>'+(items.length?items.map((item,index)=>reflectionFieldMarkup(item,day,index)).join(""):'<div class="reflection-empty"><strong>Пока нет пунктов для итогов</strong><span>Добавь вопросы или показатели, которые хочешь фиксировать каждый день.</span><button type="button" data-reflection-manage>＋ Добавить первый пункт</button></div>')+'</details>';
+}
+function reflectionSettingsMarkup(){
+ const items=Array.isArray(db.reflectionItems)?db.reflectionItems:[];
+ const rows=items.map((item,index)=>'<div class="reflection-setting-row" data-reflection-setting-row="'+esc(item.id)+'"><span class="reflection-setting-number">'+String(index+1).padStart(2,"0")+'</span><span class="reflection-setting-copy"><strong>'+esc(item.title)+'</strong><small>'+esc(reflectionTypeLabel(item.type))+'</small></span><div class="reflection-setting-actions"><button type="button" class="mini" data-reflection-move="up" data-reflection-id="'+esc(item.id)+'" aria-label="Переместить вверх" '+(index===0?"disabled":"")+'>↑</button><button type="button" class="mini" data-reflection-move="down" data-reflection-id="'+esc(item.id)+'" aria-label="Переместить вниз" '+(index===items.length-1?"disabled":"")+'>↓</button><button type="button" class="mini" data-reflection-edit="'+esc(item.id)+'">Изменить</button><button type="button" class="mini reflection-remove" data-reflection-remove="'+esc(item.id)+'" aria-label="Удалить пункт">×</button></div></div>').join("");
+ return '<section class="panel reflection-settings-panel"><div class="panel-heading"><h2>Мои итоги дня</h2><span class="reflection-settings-count">'+items.length+'/30</span></div><p class="subtle">Собери собственный ежедневный обзор. Изменение списка не удаляет ответы, которые уже сохранены в истории.</p><div class="reflection-settings-list">'+(rows||'<p class="reflection-settings-empty">Пункты пока не добавлены. Можно собрать свой набор с нуля.</p>')+'</div><div class="reflection-settings-footer"><button type="button" class="primary" id="reflection-add">＋ Добавить пункт</button><button type="button" class="secondary" id="reflection-defaults">Вернуть стандартные пункты</button></div></section>';
+}
+async function persistReflectionItems(nextItems){
+ const before=JSON.parse(JSON.stringify(db.reflectionItems||[]));
+ db.reflectionItems=normaliseReflectionItems(nextItems);
+ try{await save(true);renderSettings();return true}
+ catch(error){db.reflectionItems=before;renderSettings();alert("Не удалось сохранить пункты итогов. Изменения отменены.");console.error(error);return false}
+}
+function openReflectionItemEditor(id=null){
+ const current=id?(db.reflectionItems||[]).find(item=>item.id===id):null;if(id&&!current)return;
+ const item=current||{id:crypto.randomUUID(),title:"",type:"text",icon:"✦"};
+ const el=modal('<div class="reflection-editor-kicker">DAILY REFLECTION</div><h2>'+(current?"Изменить пункт":"Новый пункт итогов")+'</h2><p class="subtle">Добавь вопрос или показатель, который хочешь видеть в ежедневном обзоре.</p><div class="field"><label for="reflection-item-title">Название пункта</label><input id="reflection-item-title" type="text" maxlength="90" value="'+esc(item.title)+'" placeholder="Например, за что я благодарен?"></div><div class="field"><label for="reflection-item-type">Тип ответа</label><select id="reflection-item-type"><option value="text" '+(item.type==="text"?"selected":"")+'>Развёрнутый текст</option><option value="number" '+(item.type==="number"?"selected":"")+'>Число</option><option value="scale" '+(item.type==="scale"?"selected":"")+'>Оценка от 1 до 10</option><option value="choice" '+(item.type==="choice"?"selected":"")+'>Да / нет</option></select></div><p class="form-error" id="reflection-editor-error" role="alert" hidden></p><div class="reflection-editor-actions"><button type="button" class="primary" id="reflection-editor-save">Сохранить пункт</button><button type="button" class="secondary" id="reflection-editor-cancel">Отмена</button></div>');
+ const title=el.querySelector("#reflection-item-title"),type=el.querySelector("#reflection-item-type"),error=el.querySelector("#reflection-editor-error"),saveButton=el.querySelector("#reflection-editor-save");
+ el.querySelector("#reflection-editor-cancel").onclick=()=>el.remove();
+ saveButton.onclick=async()=>{
+  const text=title.value.trim();if(!text){error.textContent="Напиши название пункта.";error.hidden=false;title.focus();return}
+  const next=JSON.parse(JSON.stringify(db.reflectionItems||[])),updated={...item,title:text,type:type.value};
+  if(current){const index=next.findIndex(entry=>entry.id===id);if(index<0)return;next[index]=updated}
+  else{if(next.length>=30){error.textContent="Можно добавить не более 30 пунктов.";error.hidden=false;return}next.push(updated)}
+  saveButton.disabled=true;saveButton.textContent="Сохранение…";
+  const saved=await persistReflectionItems(next);if(saved)el.remove();else{saveButton.disabled=false;saveButton.textContent="Сохранить пункт"}
+ };
+}
+function openReflectionItemDelete(id){
+ const item=(db.reflectionItems||[]).find(entry=>entry.id===id);if(!item)return;
+ const el=modal('<div class="reflection-delete-mark">−</div><h2>Удалить пункт?</h2><p>«'+esc(item.title)+'» исчезнет из новых и открываемых итогов дня. Уже сохранённые ответы останутся в истории и не будут стёрты.</p><div class="reflection-delete-actions"><button type="button" class="danger-button" id="reflection-delete-confirm">Удалить пункт</button><button type="button" class="secondary" id="reflection-delete-cancel">Отмена</button></div>');
+ const button=el.querySelector("#reflection-delete-confirm");el.querySelector("#reflection-delete-cancel").onclick=()=>el.remove();
+ button.onclick=async()=>{button.disabled=true;const next=(db.reflectionItems||[]).filter(entry=>entry.id!==id);const saved=await persistReflectionItems(next);if(saved)el.remove();else button.disabled=false};
+}
+function openReflectionDefaults(){
+ const el=modal('<div class="reflection-default-mark">✦</div><h2>Вернуть стандартные пункты?</h2><p>Три стандартных вопроса снова появятся в итогах дня. Твои собственные ответы и пользовательские пункты не будут удалены из истории.</p><div class="reflection-delete-actions"><button type="button" class="primary" id="reflection-defaults-confirm">Вернуть стандартные</button><button type="button" class="secondary" id="reflection-defaults-cancel">Отмена</button></div>');
+ const button=el.querySelector("#reflection-defaults-confirm");el.querySelector("#reflection-defaults-cancel").onclick=()=>el.remove();
+ button.onclick=async()=>{button.disabled=true;const saved=await persistReflectionItems(defaultReflectionItems());if(saved)el.remove();else button.disabled=false};
+}
+function bindReflectionSettings(){
+ app.querySelector("#reflection-add")?.addEventListener("click",()=>openReflectionItemEditor());
+ app.querySelector("#reflection-defaults")?.addEventListener("click",openReflectionDefaults);
+ app.querySelectorAll("[data-reflection-edit]").forEach(button=>button.onclick=()=>openReflectionItemEditor(button.dataset.reflectionEdit));
+ app.querySelectorAll("[data-reflection-remove]").forEach(button=>button.onclick=()=>openReflectionItemDelete(button.dataset.reflectionRemove));
+ app.querySelectorAll("[data-reflection-move]").forEach(button=>button.onclick=async()=>{
+  const next=JSON.parse(JSON.stringify(db.reflectionItems||[])),index=next.findIndex(item=>item.id===button.dataset.reflectionId),target=index+(button.dataset.reflectionMove==="up"?-1:1);
+  if(index<0||target<0||target>=next.length)return;
+  [next[index],next[target]]=[next[target],next[index]];await persistReflectionItems(next);
+ });
+}
+
 function isValidDateKey(value){
  if(typeof value!=="string")return false;
  const parts=value.split("-");if(parts.length!==3||parts.some(part=>!/^\d+$/.test(part)))return false;
@@ -360,7 +455,7 @@ async function initStorage(){
   catch(error){try{idb.close()}catch{}idb=null;throw new Error("Не удалось безопасно прочитать IndexedDB. Приложение остановило загрузку, чтобы не заменить более свежие данные устаревшей копией: "+error.message)}
  }
  if(!stored)stored=loadLegacy();
- db=migrateData(stored||emptyDB());ensureTemplate();
+ db=migrateData(stored||emptyDB());ensureTemplate();ensureReflectionItems();
  if(!db.days[today()])db.days[today()]=createDay(today());
  await writeDB(db);
  try{await initBackgroundStorage()}catch(error){console.warn("Не удалось восстановить персональный фон. Приложение продолжит работу без него.",error)}
@@ -747,7 +842,7 @@ async function renderChallengeDetail(ch){
 }
 function renderDay(){const d=getDay(selectedDate),p=progress(d),isFuture=selectedDate>today();let body="";
 if(!d){body='<section class="panel empty-day"><div class="empty-icon">◷</div><h2>Записи за этот день пока нет</h2><p class="subtle">Пустые дни не считаются выполненными и не заполняются автоматически.</p><button class="primary" data-create-day '+(isFuture?"disabled":"")+'>Создать запись за день</button></section>'}
-else{const dayTaskStats=taskStats((d.sections||[]).flatMap(section=>section.tasks||[])),progressTitle=dayTaskStats.total?dayTaskStats.done+" из "+dayTaskStats.total+" задач выполнено":dayTaskStats.hasTasks?"Нет задач для оценки":"План пока пустой",progressHint=dayTaskStats.total?"Важность задач учитывается в процентах":dayTaskStats.hasTasks?"Все добавленные задачи отмечены как неактуальные":"Добавь задачи в разделы, чтобы начать отслеживание";body='<section class="progress day-progress"><div class="progress-row"><div class="progress-copy"><span class="subtle">Выполнение дня</span><div class="progress-detail">'+progressTitle+'</div></div><strong class="percent">'+(p===null?"—":p+"%")+'</strong></div><div class="track"><div class="fill" style="width:'+(p||0)+'%"></div></div><div class="progress-actions"><span class="progress-note">'+progressHint+'</span><button class="day-finish-action" data-finish-day>'+(d.completedAt?'Итог дня':'Завершить день')+'</button></div></section><div id="sections">'+(d.sections||[]).map(s=>{const stats=taskStats(s.tasks),subtitle=stats.total?stats.done+" из "+stats.total+" выполнено":stats.hasTasks?"Все задачи не актуальны":"Пока нет задач",count=stats.total?stats.done+"/"+stats.total:"";return '<section class="section"><button class="section-head" data-toggle="'+esc(s.id)+'" data-edit-section="'+esc(s.id)+'" aria-expanded="true" aria-controls="list-'+esc(s.id)+'"><span class="section-icon">'+esc(s.icon)+'</span><span class="section-heading"><strong>'+esc(s.name)+'</strong><small>'+subtitle+'</small></span>'+(count?'<span class="section-count">'+count+'</span>':'')+'<span class="chevron">⌄</span></button>'+(stats.percentage===null?'':'<div class="section-progress-track" aria-hidden="true"><div class="section-progress-fill" style="width:'+stats.percentage+'%"></div></div>')+'<div class="task-list" id="list-'+esc(s.id)+'">'+s.tasks.map(t=>'<div class="task '+(t.done?"done":t.status==="na"?"na":"")+'" role="button" tabindex="0" aria-label="'+(t.status==="na"?"Вернуть задачу в план: ":t.done?"Снять отметку: ":"Отметить задачу: ")+esc(t.name)+'" aria-pressed="'+(t.done?"true":"false")+'" aria-keyshortcuts="F2" aria-description="Enter или Пробел — отметить; F2 или удержание — редактировать." data-task-row="'+esc(s.id)+'|'+esc(t.id)+'" data-edit-task="'+esc(s.id)+'|'+esc(t.id)+'"><span class="check '+(t.done?"done":"")+'">'+(t.done?"✓":"")+'</span><span class="task-main">'+(t.icon?'<span class="task-icon">'+esc(t.icon)+'</span>':'')+'<span class="task-name">'+esc(t.name)+'</span>'+(t.time?'<small class="task-time">'+esc(t.time)+'</small>':'')+'</span></div>').join("")+(['morning','work','personal','activity','growth','evening'].includes(s.id)?'<button class="add" data-add="'+esc(s.id)+'">＋ Добавить задачу</button>':"")+'</div></section>'}).join("")+'</div><button class="secondary full" data-save-template>Сохранить этот день как шаблон</button>'+(db.habitsEnabled?'<section class="panel"><div class="panel-heading"><h2>Ключевые привычки</h2><button class="mini" data-add-day-habit>＋ Добавить</button></div>'+(d.habitDefinitions||[]).filter(h=>h.active!==false&&habitIsScheduled(h,selectedDate)).map(h=>{const entry=getHabitEntry(selectedDate,h.id),status=entry.status||"pending";return '<div class="habit" data-habit-row="'+esc(h.id)+'"><button type="button" class="habit-main" data-habit-toggle="'+esc(h.id)+'" aria-label="'+esc(h.name)+': '+habitStatusLabel(status)+'. Нажми, чтобы изменить отметку'+'" aria-pressed="'+(status==="done"?"true":"false")+'"><span class="habit-status-mark '+(status==="done"?"done":status==="missed"?"missed":status==="skipped"?"skipped":"pending")+'" aria-hidden="true">'+(status==="done"?"✓":status==="missed"?"×":status==="skipped"?"–":"")+'</span><span class="habit-icon">'+esc(h.icon||'•')+'</span><span class="habit-name">'+esc(h.name)+'</span><span class="habit-state-label">'+habitStatusLabel(status)+'</span></button><button type="button" class="habit-menu-btn" data-habit-menu="'+esc(h.id)+'" aria-label="Действия: '+esc(h.name)+'" title="Действия">⋯</button></div>'}).join("")+'</section>':'')+'<details class="panel collapsible metrics-panel" data-panel="metrics" '+(detailsOpen.metrics?'open':'')+'><summary><span><strong>Показатели дня</strong><small>Сон · питание · активность · духовная практика</small></span><b class="metrics-summary-count">'+metricFilledCount(d)+'/10</b><i>⌄</i></summary>'+metricsGlanceMarkup(d)+'<div class="metrics-group-heading">СОН И ВОССТАНОВЛЕНИЕ</div>'+metric("Сон — лёг / проснулся","sleep","Например, 00:00 — 08:00",d)+'<div class="metrics-group-heading">ПИТАНИЕ</div><div class="metrics-grid">'+metric("Калории","calories","ккал",d)+metric("Белок, г","protein","граммы",d)+'</div><div class="metrics-group-heading">АКТИВНОСТЬ И ФОКУС</div><div class="metrics-grid">'+metric("Шаги","steps","шаги",d)+metric("Тренировка / отдых","workout","Например, силовая / отдых",d)+metric("Экранное время","screenTime","Часы и минуты",d)+metric("Бесцельное залипание","scrolling","Минуты",d)+'</div><div class="metrics-group-heading">ДУХОВНАЯ ПРАКТИКА</div>'+metric("Намазы","prayers","0–5",d)+metric("Страницы Корана","quran","страницы",d)+'<div class="metrics-group-heading">САМОЧУВСТВИЕ</div>'+metric("Энергия и настроение","energy","Например, 7/10",d)+'</details><details class="panel collapsible" data-panel="reflection" '+(detailsOpen.reflection?'open':'')+'><summary><span><strong>Итоги дня</strong></span><i>⌄</i></summary>'+reflection("Что получилось хорошо?","good",d)+reflection("Что улучшить завтра?","improve",d)+reflection("Главная мысль дня","thought",d)+'</details>'}
+else{const dayTaskStats=taskStats((d.sections||[]).flatMap(section=>section.tasks||[])),progressTitle=dayTaskStats.total?dayTaskStats.done+" из "+dayTaskStats.total+" задач выполнено":dayTaskStats.hasTasks?"Нет задач для оценки":"План пока пустой",progressHint=dayTaskStats.total?"Важность задач учитывается в процентах":dayTaskStats.hasTasks?"Все добавленные задачи отмечены как неактуальные":"Добавь задачи в разделы, чтобы начать отслеживание";body='<section class="progress day-progress"><div class="progress-row"><div class="progress-copy"><span class="subtle">Выполнение дня</span><div class="progress-detail">'+progressTitle+'</div></div><strong class="percent">'+(p===null?"—":p+"%")+'</strong></div><div class="track"><div class="fill" style="width:'+(p||0)+'%"></div></div><div class="progress-actions"><span class="progress-note">'+progressHint+'</span><button class="day-finish-action" data-finish-day>'+(d.completedAt?'Итог дня':'Завершить день')+'</button></div></section><div id="sections">'+(d.sections||[]).map(s=>{const stats=taskStats(s.tasks),subtitle=stats.total?stats.done+" из "+stats.total+" выполнено":stats.hasTasks?"Все задачи не актуальны":"Пока нет задач",count=stats.total?stats.done+"/"+stats.total:"";return '<section class="section"><button class="section-head" data-toggle="'+esc(s.id)+'" data-edit-section="'+esc(s.id)+'" aria-expanded="true" aria-controls="list-'+esc(s.id)+'"><span class="section-icon">'+esc(s.icon)+'</span><span class="section-heading"><strong>'+esc(s.name)+'</strong><small>'+subtitle+'</small></span>'+(count?'<span class="section-count">'+count+'</span>':'')+'<span class="chevron">⌄</span></button>'+(stats.percentage===null?'':'<div class="section-progress-track" aria-hidden="true"><div class="section-progress-fill" style="width:'+stats.percentage+'%"></div></div>')+'<div class="task-list" id="list-'+esc(s.id)+'">'+s.tasks.map(t=>'<div class="task '+(t.done?"done":t.status==="na"?"na":"")+'" role="button" tabindex="0" aria-label="'+(t.status==="na"?"Вернуть задачу в план: ":t.done?"Снять отметку: ":"Отметить задачу: ")+esc(t.name)+'" aria-pressed="'+(t.done?"true":"false")+'" aria-keyshortcuts="F2" aria-description="Enter или Пробел — отметить; F2 или удержание — редактировать." data-task-row="'+esc(s.id)+'|'+esc(t.id)+'" data-edit-task="'+esc(s.id)+'|'+esc(t.id)+'"><span class="check '+(t.done?"done":"")+'">'+(t.done?"✓":"")+'</span><span class="task-main">'+(t.icon?'<span class="task-icon">'+esc(t.icon)+'</span>':'')+'<span class="task-name">'+esc(t.name)+'</span>'+(t.time?'<small class="task-time">'+esc(t.time)+'</small>':'')+'</span></div>').join("")+(['morning','work','personal','activity','growth','evening'].includes(s.id)?'<button class="add" data-add="'+esc(s.id)+'">＋ Добавить задачу</button>':"")+'</div></section>'}).join("")+'</div><button class="secondary full" data-save-template>Сохранить этот день как шаблон</button>'+(db.habitsEnabled?'<section class="panel"><div class="panel-heading"><h2>Ключевые привычки</h2><button class="mini" data-add-day-habit>＋ Добавить</button></div>'+(d.habitDefinitions||[]).filter(h=>h.active!==false&&habitIsScheduled(h,selectedDate)).map(h=>{const entry=getHabitEntry(selectedDate,h.id),status=entry.status||"pending";return '<div class="habit" data-habit-row="'+esc(h.id)+'"><button type="button" class="habit-main" data-habit-toggle="'+esc(h.id)+'" aria-label="'+esc(h.name)+': '+habitStatusLabel(status)+'. Нажми, чтобы изменить отметку'+'" aria-pressed="'+(status==="done"?"true":"false")+'"><span class="habit-status-mark '+(status==="done"?"done":status==="missed"?"missed":status==="skipped"?"skipped":"pending")+'" aria-hidden="true">'+(status==="done"?"✓":status==="missed"?"×":status==="skipped"?"–":"")+'</span><span class="habit-icon">'+esc(h.icon||'•')+'</span><span class="habit-name">'+esc(h.name)+'</span><span class="habit-state-label">'+habitStatusLabel(status)+'</span></button><button type="button" class="habit-menu-btn" data-habit-menu="'+esc(h.id)+'" aria-label="Действия: '+esc(h.name)+'" title="Действия">⋯</button></div>'}).join("")+'</section>':'')+reflectionPanelMarkup(d)}
 app.innerHTML='<main class="shell">'+header("Ежедневник","ПЛАНИРОВАНИЕ ДНЯ")+'<div class="date-tools"><button class="icon-btn" data-prev aria-label="Предыдущий день">‹</button><button class="date-open" data-calendar>'+fmt(selectedDate,{day:"numeric",month:"long",year:"numeric"})+' <span>▦</span></button><button class="icon-btn" data-next aria-label="Следующий день" '+(selectedDate>=today()?"disabled":"")+'>›</button></div>'+body+nav()+'</main>';
 app.querySelector("[data-prev]").onclick=()=>{selectedDate=shift(selectedDate,-1);render()};app.querySelector("[data-next]").onclick=()=>{if(selectedDate<today()){selectedDate=shift(selectedDate,1);render()}};app.querySelector("[data-calendar]").onclick=()=>{calendarMonth=monthKey(selectedDate);screen="calendar";render()};app.querySelector("[data-create-day]")?.addEventListener("click",()=>{getDay(selectedDate,true);render()});
 app.querySelectorAll("[data-task-row]").forEach(row=>{const toggle=()=>{const [sid,id]=row.dataset.taskRow.split("|"),t=getDay().sections.find(s=>s.id===sid)?.tasks.find(x=>x.id===id);if(!t)return;if(t.status==="na"){t.status="pending";t.done=false}else{t.done=!t.done;t.status=t.done?"done":"pending"}save();render()};row.onclick=toggle;row.onkeydown=e=>{if(e.key==="F2"){e.preventDefault();const [sid,id]=row.dataset.taskRow.split("|");editDayTask(sid,id);return}if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}}});
@@ -821,6 +916,7 @@ app.querySelectorAll("[data-prayer-toggle]").forEach(button=>button.onclick=asyn
  }finally{button.disabled=false}
 });
 app.querySelectorAll("[data-reflection]").forEach(input=>input.onchange=()=>void persistDayField(selectedDate,"reflection",input.dataset.reflection,input.value,input));
+ app.querySelectorAll("[data-reflection-manage]").forEach(button=>button.onclick=()=>{screen="settings";renderSettings();requestAnimationFrame(()=>app.querySelector(".reflection-settings-panel")?.scrollIntoView({behavior:"smooth",block:"start"}))});
 app.querySelectorAll("details[data-panel]").forEach(el=>el.addEventListener("toggle",()=>{detailsOpen[el.dataset.panel]=el.open}));bindNav()}
 const NUMERIC_METRIC_LIMITS={calories:20000,protein:1000,steps:200000,prayers:5,quran:10000,scrolling:1440};
 let dayFieldSaveQueue=Promise.resolve();
@@ -839,7 +935,7 @@ function persistDayField(date,collection,id,value,input){
   const bucket=isRecord(day[collection])?day[collection]:(day[collection]={});
   const had=Object.prototype.hasOwnProperty.call(bucket,id),previous=bucket[id];
   if(next)bucket[id]=next;else delete bucket[id];
-  try{await save(true);setFieldStatus(input,"Сохранено");if(collection==="metrics")refreshMetricsSummary(date);return true}
+  try{await save(true);setFieldStatus(input,"Сохранено");if(collection==="metrics")refreshMetricsSummary(date);if(collection==="reflection")refreshReflectionCount(date);return true}
   catch(error){
    if(had)bucket[id]=previous;else delete bucket[id];
    if(input&&input.value===String(value??""))input.value=had?String(previous):"";
@@ -926,9 +1022,7 @@ function refreshMetricsSummary(date){
  const summary=app.querySelector(".metrics-summary-count");if(summary)summary.textContent=count+"/10";
 }
 
-function reflection(label,id,d){
- return '<div class="field"><label for="reflection-'+id+'">'+label+'</label><textarea id="reflection-'+id+'" rows="3" maxlength="1200" data-reflection="'+id+'">'+esc(d.reflection?.[id]||"")+'</textarea></div>';
-}
+function reflection(label,id,d){return reflectionFieldMarkup({id,title:label,type:"text"},d,0)}
 function habitStatusLabel(status){return status==="done"?"Выполнено":status==="missed"?"Не выполнено":status==="skipped"?"Пропущено":"Не отмечено"}
 function habitProfile(id){return(db.habits||[]).find(habit=>habit.id===id)||null}
 function habitScheduleText(schedule){
@@ -1214,7 +1308,7 @@ function bindWallpaperSettings(){
 
 function renderSettings(){
  app.innerHTML='<main class="shell">'+header("Настройки","30 DAYS")+
- '<section class="panel appearance-panel"><div class="panel-heading"><h2>Оформление</h2><span class="appearance-kicker">Внешний вид</span></div><p class="subtle">Выбери удобную тему. В системном режиме оформление автоматически меняется вместе с настройками устройства.</p><div class="appearance-options" role="group" aria-label="Тема оформления">'+[{value:"system",label:"Система",icon:"◐"},{value:"light",label:"Светлая",icon:"☀"},{value:"dark",label:"Тёмная",icon:"☾"}].map(item=>'<button type="button" class="appearance-choice" data-appearance-theme="'+item.value+'" aria-pressed="'+(readThemePreference()===item.value)+'"><span class="appearance-icon" aria-hidden="true">'+item.icon+'</span><span>'+item.label+'</span></button>').join("")+'</div></section>'+wallpaperSettingsMarkup()+
+ '<section class="panel appearance-panel"><div class="panel-heading"><h2>Оформление</h2><span class="appearance-kicker">Внешний вид</span></div><p class="subtle">Выбери удобную тему. В системном режиме оформление автоматически меняется вместе с настройками устройства.</p><div class="appearance-options" role="group" aria-label="Тема оформления">'+[{value:"system",label:"Система",icon:"◐"},{value:"light",label:"Светлая",icon:"☀"},{value:"dark",label:"Тёмная",icon:"☾"}].map(item=>'<button type="button" class="appearance-choice" data-appearance-theme="'+item.value+'" aria-pressed="'+(readThemePreference()===item.value)+'"><span class="appearance-icon" aria-hidden="true">'+item.icon+'</span><span>'+item.label+'</span></button>').join("")+'</div></section>'+wallpaperSettingsMarkup()+reflectionSettingsMarkup()+
  '<section class="panel"><div class="panel-heading"><h2>Ключевые привычки</h2><label class="habit-switch"><input id="habits-enabled" type="checkbox" '+(db.habitsEnabled?'checked':'')+'><span>Включить на главном экране</span></label></div><p class="subtle">Постоянные привычки хранятся отдельно от шаблонов задач. У каждой есть собственная история.</p></section>'+
  '<section class="panel"><div class="panel-heading"><h2>Мои привычки</h2><button class="mini" id="habit-add">＋ Новая привычка</button></div><div id="habit-manager">'+habitManagerHTML()+'</div></section>'+
  '<section class="panel"><h2>Мой шаблон</h2><p class="subtle">Изменения применяются только к будущим дням. История не меняется.</p><div id="template-editor">'+templateHTML()+'</div></section>'+
@@ -1233,7 +1327,7 @@ function renderSettings(){
  });
  app.querySelector("#backup-export").onclick=exportBackup;
  app.querySelector("#data-reset").onclick=resetPersonalData;
- bindWallpaperSettings();bindTemplate();bindHabitManager();
+ bindWallpaperSettings();bindTemplate();bindHabitManager();bindReflectionSettings();
  const habitsToggle=app.querySelector("#habits-enabled");
  habitsToggle.onchange=async event=>{
   const control=event.target,previous=db.habitsEnabled;
