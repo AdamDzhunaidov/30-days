@@ -660,3 +660,36 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 @media(prefers-color-scheme:light){
  :root[data-theme="system"]{--aurora-violet:#7667C8;--aurora-blue:#438AB9;--aurora-amber:#AE742E;--aurora-coral:#B95D6A}
 }
+/* 30 DAYS v0.43 — personal daily planner and configurable metrics */
+.settings-destination{display:flex;align-items:center;gap:13px;width:100%;margin:12px 0;padding:17px;border:1px solid color-mix(in srgb,var(--accent) 32%,var(--line));border-radius:19px;background:linear-gradient(125deg,color-mix(in srgb,var(--accent2) 76%,var(--panel)),var(--panel));color:var(--text);text-align:left;cursor:pointer}
+.settings-destination-icon{display:grid;place-items:center;width:45px;height:45px;flex:none;border-radius:14px;background:var(--accent2);color:var(--accent);font-size:23px}
+.settings-destination>span:nth-child(2){display:grid;gap:4px;flex:1;min-width:0}.settings-destination strong{font-size:16px}.settings-destination small{color:var(--muted);font-size:11px;line-height:1.35}.settings-destination>b{color:var(--accent);font-size:25px;font-weight:500}
+.settings-back{display:flex;align-items:center;gap:7px;margin:2px 0 14px;padding:5px 0;border:0;background:transparent;color:var(--accent);font:inherit;font-size:13px;font-weight:700}.settings-back span{font-size:25px;line-height:1}
+.planner-settings-intro{display:flex;align-items:center;gap:13px;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--aurora-blue) 18%,transparent),transparent 58%),var(--panel)}
+.planner-settings-mark{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:14px;background:var(--accent2);color:var(--accent);font-size:23px}
+.planner-settings-intro h2{margin:0 0 4px;font-size:16px}.planner-settings-intro p{margin:0;color:var(--muted);font-size:12px;line-height:1.45}
+.metric-settings-list{display:grid;gap:7px;margin:12px 0}
+.metric-setting-row{display:flex;align-items:center;gap:9px;min-width:0;padding:10px;border:1px solid var(--line-soft);border-radius:13px;background:var(--panel2)}
+.metric-setting-icon{display:grid;place-items:center;width:35px;height:35px;flex:none;border-radius:11px;background:var(--accent2);font-size:19px}
+.metric-setting-copy{display:grid;gap:3px;flex:1;min-width:0}.metric-setting-copy strong{font-size:12px;overflow-wrap:anywhere}.metric-setting-copy small{color:var(--muted);font-size:10px}
+.metric-setting-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:145px}.metric-setting-actions .mini{min-height:29px;padding:4px 7px;font-size:10px}.metric-setting-actions .mini:disabled{opacity:.3}
+.metric-settings-panel>.primary,.metric-settings-panel>.secondary{margin-top:9px}.metric-settings-hidden{margin-top:12px;border-top:1px solid var(--line-soft);padding-top:12px}.metric-settings-hidden>summary{color:var(--muted);font-size:12px;font-weight:700;cursor:pointer;padding:7px 0}
+.metrics-panel>summary>span small{display:none}
+.metrics-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:13px;align-items:start}
+.metrics-items>.metric-span-wide,.metrics-items>.metric-reading-wrap.metric-span-wide{grid-column:1/-1}
+.metrics-items .metric-card{min-width:0;margin:0;padding:12px;border:1px solid color-mix(in srgb,var(--line) 75%,var(--aurora-blue));border-radius:15px;background:color-mix(in srgb,var(--panel2) 88%,var(--aurora-blue) 12%)}
+.metrics-items .metric-card-heading{gap:8px;margin-bottom:9px}.metrics-items .metric-card-heading strong{font-size:13px;line-height:1.25}
+.metrics-items .metric-icon{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:11px;background:color-mix(in srgb,var(--accent) 17%,var(--panel2));font-size:19px}
+.metrics-items .metric-direct-entry{display:flex;align-items:baseline;gap:7px}.metrics-items .metric-direct-input{width:100%;min-width:0;min-height:43px;padding:5px 8px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--text);font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.metrics-items .metric-direct-unit{flex:none;color:var(--muted);font-size:10px}
+.metrics-items .metric-sleep-card,.metrics-items .prayer-metric-card{padding:14px}
+.metrics-items .metric-sleep-card .sleep-inputs{gap:9px}.metrics-items .metric-sleep-card .sleep-inputs label{min-width:0}.metrics-items .metric-sleep-card .sleep-inputs input{width:100%;min-width:0}
+.metrics-items .sleep-duration{margin-top:9px;color:var(--accent);font-size:12px;font-weight:750}
+.metrics-items .metric-reading-wrap{min-width:0}.metric-reading-wrap>.metric-card-heading{display:flex;align-items:center;gap:8px;margin:0 0 8px}.metric-reading-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.metric-reading-fields>.metric-card{min-width:0}
+.metric-choice-grid{display:flex;flex-wrap:wrap;gap:6px}.metric-choice{min-height:35px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted);font:inherit;font-size:11px}.metric-choice.is-selected{border-color:var(--accent);background:var(--accent2);color:var(--accent);font-weight:750}
+.metric-check-card{display:flex;align-items:center;gap:10px;min-height:66px}.metric-check-card input{width:21px;height:21px;margin-left:auto;accent-color:var(--accent)}
+.metrics-items .metric-duration-card .screen-time-inputs{gap:8px}.metrics-items .metric-duration-card .screen-time-inputs label{min-width:0}.metrics-items .metric-duration-card .screen-time-inputs input{width:100%;min-width:0;padding:8px;border-radius:10px;font-size:17px}
+.metrics-items select{width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--text);font:inherit;font-size:13px}
+.metrics-items .prayer-toggles{gap:6px}.metrics-items .prayer-toggle{min-width:0;flex:1;padding:8px 3px}
+.metrics-items .metric-text-card input{width:100%;min-width:0;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);font:inherit}
+@media(max-width:390px){.metric-setting-row{flex-wrap:wrap}.metric-setting-copy{min-width:calc(100% - 55px)}.metric-setting-actions{width:100%;max-width:none;justify-content:flex-start;padding-left:44px}.metrics-items{gap:7px}.metrics-items .metric-card{padding:9px}.metrics-items .metric-direct-input{font-size:21px}.metric-reading-fields{gap:6px}}
