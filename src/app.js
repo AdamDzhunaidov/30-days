@@ -855,28 +855,62 @@ function openChallengeEditor(id,seed={}){
   if(ch){
    const index=db.challenges.findIndex(item=>item.id===ch.id),current=db.challenges[index];
    if(!current){error.textContent="Челлендж больше не найден.";error.hidden=false;return}
-   const oldSchedule=scheduleForEntity(current,today()),scheduleChanged=!linkedHabitId&&JSON.stringify(oldSchedule)!==JSON.stringify(nextSchedule),startChanged=startDate!==current.startDate,linkChanged=linkedHabitId!==(current.linkedHabitId||null);
-   if(linkChanged){
+   const oldSchedule=scheduleForEntity(current,today()),oldStart=current.startDate,oldLinkedHabitId=current.linkedHabitId||null,oldEnd=challengeEffectiveEndDate(current),scheduleChanged=!linkedHabitId&&JSON.stringify(oldSchedule)!==JSON.stringify(nextSchedule),startChanged=startDate!==oldStart,linkChanged=linkedHabitId!==oldLinkedHabitId;
+   if(linkChanged&&startChanged){
     const records={...challengeRecords(current)};
-    if(current.linkedHabitId){
-     const oldEnd=challengeEffectiveEndDate(current);
-     for(let date=current.startDate;date<=oldEnd;date=shift(date,1)){const entry=getHabitEntry(date,current.linkedHabitId);if(entry.status!=="pending")records[date]={status:entry.status,note:entry.note||"",updatedAt:entry.updatedAt||timestamp}}
-    }
-    if(linkedHabitId){
-     const targetHabit=habitProfile(linkedHabitId);
-     if(targetHabit&&startDate<targetHabit.startDate){error.textContent="Дата начала челленджа не может быть раньше начала выбранной привычки.";error.hidden=false;return}
-     const conflicts=[];
-     for(const [date,entry] of Object.entries(records))if(entry?.status&&entry.status!=="pending"){
-      const existingEntry=getHabitEntry(date,linkedHabitId);
-      if(existingEntry.status!=="pending"&&(existingEntry.status!==entry.status||String(existingEntry.note||"")!==String(entry.note||"")))conflicts.push(date);
+    if(oldLinkedHabitId){
+     for(let date=oldStart;date<=oldEnd;date=shift(date,1)){
+      const entry=getHabitEntry(date,oldLinkedHabitId);
+      if(entry.status!=="pending"||String(entry.note||"").trim())records[date]={status:entry.status||"pending",note:entry.note||"",updatedAt:entry.updatedAt||timestamp};
      }
-     if(conflicts.length){error.textContent="У выбранной привычки уже есть другие отметки ("+conflicts.slice(0,3).join(", ")+"). Сначала разреши эти совпадения.";error.hidden=false;return}
-     for(const [date,entry] of Object.entries(records))if(entry?.status&&entry.status!=="pending")setHabitEntry(date,linkedHabitId,entry.status,entry.note||"");
     }
-    current.records=records;
+    // Move the challenge's own timeline first, without mutating either habit journal.
+    const shifted=shiftChallengeTimelineData({
+     oldStart,newStart:startDate,oldEnd,records,pausePeriods:current.pausePeriods||[],
+     scheduleHistory:normaliseScheduleHistory(current.scheduleHistory,oldStart,current.schedule),
+     completedAt:current.completedAt,habitEntries:{},habitId:null
+    });
+    if(linkedHabitId){
+     const conflicts=[];
+     for(const [date,entry] of Object.entries(shifted.records)){
+      if(!entry?.status||entry.status==="pending"&&!String(entry.note||"").trim())continue;
+      const existing=getHabitEntry(date,linkedHabitId),hasExisting=existing.status!=="pending"||String(existing.note||"").trim();
+      if(hasExisting&&(existing.status!==entry.status||String(existing.note||"")!==String(entry.note||"")))conflicts.push(date);
+     }
+     if(conflicts.length){error.textContent="На выбранных датах новой привычки уже есть другие отметки ("+conflicts.slice(0,3).join(", ")+"). Сначала разреши эти совпадения.";error.hidden=false;return}
+     for(const [date,entry] of Object.entries(shifted.records)){
+      if(entry?.status&& (entry.status!=="pending"||String(entry.note||"").trim()))setHabitEntry(date,linkedHabitId,entry.status,entry.note||"");
+     }
+    }
+    current.records=shifted.records;current.pausePeriods=shifted.pausePeriods;
+    current.scheduleHistory=shifted.scheduleHistory;current.completedAt=shifted.completedAt;
+    current.startDate=startDate;current.linkedHabitId=linkedHabitId;
+   }else{
+    if(linkChanged){
+     const records={...challengeRecords(current)};
+     if(oldLinkedHabitId){
+      for(let date=oldStart;date<=oldEnd;date=shift(date,1)){
+       const entry=getHabitEntry(date,oldLinkedHabitId);
+       if(entry.status!=="pending"||String(entry.note||"").trim())records[date]={status:entry.status||"pending",note:entry.note||"",updatedAt:entry.updatedAt||timestamp};
+      }
+     }
+     if(linkedHabitId){
+      const conflicts=[];
+      for(const [date,entry] of Object.entries(records)){
+       if(!entry?.status||(entry.status==="pending"&&!String(entry.note||"").trim()))continue;
+       const existing=getHabitEntry(date,linkedHabitId),hasExisting=existing.status!=="pending"||String(existing.note||"").trim();
+       if(hasExisting&&(existing.status!==entry.status||String(existing.note||"")!==String(entry.note||"")))conflicts.push(date);
+      }
+      if(conflicts.length){error.textContent="У выбранной привычки уже есть другие отметки ("+conflicts.slice(0,3).join(", ")+"). Сначала разреши эти совпадения.";error.hidden=false;return}
+      for(const [date,entry] of Object.entries(records)){
+       if(entry?.status&&(entry.status!=="pending"||String(entry.note||"").trim()))setHabitEntry(date,linkedHabitId,entry.status,entry.note||"");
+      }
+     }
+     current.records=records;
+    }
+    current.linkedHabitId=linkedHabitId;
+    if(startChanged){try{moveChallengeTimeline(current,startDate)}catch(moveError){db.challenges=snapshot;db.habitEntries=habitEntriesSnapshot;for(const [date,checks] of Object.entries(dayChecksSnapshot)){const day=db.days?.[date];if(!day)continue;if(checks===null)delete day.habitChecks;else day.habitChecks=checks}error.textContent=moveError.message||"Не удалось перенести отметки. Изменения не сохранены.";error.hidden=false;return}}
    }
-   current.linkedHabitId=linkedHabitId;
-   if(startChanged){try{moveChallengeTimeline(current,startDate)}catch(moveError){db.challenges=snapshot;db.habitEntries=habitEntriesSnapshot;for(const [date,checks] of Object.entries(dayChecksSnapshot)){const day=db.days?.[date];if(!day)continue;if(checks===null)delete day.habitChecks;else day.habitChecks=checks}error.textContent=moveError.message||"Не удалось перенести отметки. Изменения не сохранены.";error.hidden=false;return}}
    let history=normaliseScheduleHistory(current.scheduleHistory,current.startDate,current.schedule);
    if(scheduleChanged)history=updateScheduleHistory({...current,startDate},nextSchedule,nextScheduleEffectiveDate(oldSchedule,nextSchedule));
    Object.assign(current,{name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:history,linkedHabitId,updatedAt:timestamp});
