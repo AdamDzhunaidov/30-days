@@ -816,7 +816,7 @@ function openChallengeEditor(id,seed={}){
    if(!current){error.textContent="Челлендж больше не найден.";error.hidden=false;return}
    const oldSchedule=scheduleForEntity(current,today()),scheduleChanged=!linkedHabitId&&JSON.stringify(oldSchedule)!==JSON.stringify(nextSchedule),startChanged=startDate!==current.startDate,linkChanged=linkedHabitId!==(current.linkedHabitId||null);
    if(linkChanged){
-    const records=challengeRecords(current);
+    const records={...challengeRecords(current)};
     if(current.linkedHabitId){
      const oldEnd=challengeEffectiveEndDate(current);
      for(let date=current.startDate;date<=oldEnd;date=shift(date,1)){const entry=getHabitEntry(date,current.linkedHabitId);if(entry.status!=="pending")records[date]={status:entry.status,note:entry.note||"",updatedAt:entry.updatedAt||timestamp}}
@@ -832,6 +832,7 @@ function openChallengeEditor(id,seed={}){
      if(conflicts.length){error.textContent="У выбранной привычки уже есть другие отметки ("+conflicts.slice(0,3).join(", ")+"). Сначала разреши эти совпадения.";error.hidden=false;return}
      for(const [date,entry] of Object.entries(records))if(entry?.status&&entry.status!=="pending")setHabitEntry(date,linkedHabitId,entry.status,entry.note||"");
     }
+    current.records=records;
    }
    if(startChanged){try{moveChallengeTimeline(current,startDate)}catch(moveError){error.textContent=moveError.message||"Не удалось перенести отметки. Изменения не сохранены.";error.hidden=false;return}}
    let history=normaliseScheduleHistory(current.scheduleHistory,current.startDate,current.schedule);
