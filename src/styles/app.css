@@ -823,3 +823,52 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
  .metrics-items .metric-choice{padding-inline:3px;font-size:10px}
  .metrics-items .metric-reading-wrap.metric-span-wide .metric-reading-fields{grid-template-columns:1fr}
 }
+
+
+/* v0.49 — equal sleep fields and touch-friendly metric reordering */
+.metrics-items .metric-sleep-card .sleep-inputs{
+ display:grid!important;
+ grid-template-columns:repeat(2,minmax(0,1fr))!important;
+ gap:12px!important;
+ width:100%;
+ align-items:start;
+ justify-content:stretch;
+ box-sizing:border-box;
+}
+.metrics-items .metric-sleep-card .sleep-inputs label{
+ display:grid;
+ grid-template-rows:auto auto;
+ gap:7px;
+ width:100%;
+ min-width:0;
+ margin:0;
+ box-sizing:border-box;
+}
+.metrics-items .metric-sleep-card .sleep-inputs label span{
+ min-width:0;
+ overflow-wrap:anywhere;
+}
+.metrics-items .metric-sleep-card .sleep-inputs input{
+ display:block;
+ width:100%!important;
+ min-width:0!important;
+ max-width:100%;
+ height:52px;
+ min-height:52px;
+ margin:0;
+ padding:6px 8px;
+ box-sizing:border-box;
+ text-align:center;
+ font-variant-numeric:tabular-nums;
+ color:var(--text);
+}
+.metrics-items .metric-layout{position:relative;min-width:0}
+.metrics-items .metric-layout.is-dragging{z-index:5;opacity:.72;transform:scale(.985);outline:2px solid var(--accent);border-radius:16px}
+.metrics-items .metric-layout.is-drop-target{outline:2px dashed var(--accent);outline-offset:3px;border-radius:16px}
+.metrics-items{grid-auto-flow:row dense}
+.metrics-items .metric-card{user-select:none;-webkit-user-select:none}
+.metrics-items .metric-card input,.metrics-items .metric-card select{user-select:text;-webkit-user-select:text}
+@media(max-width:390px){
+ .metrics-items .metric-sleep-card .sleep-inputs{gap:9px!important}
+ .metrics-items .metric-sleep-card .sleep-inputs input{height:48px;min-height:48px;padding-inline:5px;font-size:15px}
+}
