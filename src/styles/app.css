@@ -785,3 +785,41 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 
 /* v0.47: native iOS time input remains the direct touch target inside task forms. */
 .modal .time-picker-trigger{pointer-events:none}
+
+
+/* v0.48 — metric card layout system and compact controls */
+.metrics-items>.metric-layout{min-width:0;align-self:stretch}
+.metrics-items>.metric-layout-wide,.metrics-items>.metric-layout-expanded{grid-column:1/-1}
+.metrics-items>.metric-layout>.metric-card,.metrics-items>.metric-layout>.metric-reading-wrap{width:100%;min-width:0}
+.metrics-items>.metric-layout-compact .metric-reading-fields{grid-template-columns:1fr}
+.metrics-items .metric-direct-entry{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:3px;min-width:0;padding:0}
+.metrics-items .metric-direct-input{display:block;width:100%;max-width:none;min-width:0;height:48px;min-height:48px;padding:5px 10px;font-size:clamp(22px,6vw,29px);letter-spacing:-.035em;text-align:left}
+.metrics-items .metric-direct-unit{display:block;white-space:normal;font-size:11px;line-height:1.25}
+.metrics-items .metric-sleep-card .sleep-inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.metrics-items .metric-sleep-card .sleep-inputs label{min-width:0;width:100%}
+.metrics-items .metric-sleep-card .sleep-inputs input{display:block;width:100%;min-width:0;height:48px;padding:7px 10px;font-size:clamp(15px,4vw,19px);text-align:center}
+.metrics-items .metric-sleep-card .sleep-duration{margin-top:12px;font-size:14px}
+.metrics-items .metric-choice-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.metrics-items .metric-choice{display:grid;place-items:center;min-width:0;min-height:40px;padding:8px 5px;text-align:center;overflow-wrap:anywhere;font-size:clamp(10px,2.8vw,12px)}
+.metrics-items .metric-scale-card .metric-scale-reading{display:flex;align-items:baseline;gap:5px;margin:2px 0 8px}
+.metrics-items .metric-scale-reading strong{color:var(--metric-accent,var(--accent));font-size:30px;font-weight:850;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+.metrics-items .metric-scale-reading span{color:var(--muted);font-size:13px;font-weight:650}
+.metrics-items .metric-scale-range{display:block;width:100%;height:28px;margin:4px 0 5px;accent-color:var(--metric-accent,var(--accent));cursor:pointer}
+.metrics-items .metric-scale-ends{display:flex;justify-content:space-between;gap:8px;color:var(--muted-2);font-size:10px}
+.metrics-items .metric-reading-wrap{padding:12px;border:1px solid color-mix(in srgb,var(--metric-accent,var(--line)) 24%,var(--line));border-radius:15px;background:color-mix(in srgb,var(--panel2) 88%,var(--aurora-blue) 12%)}
+.metrics-items .metric-reading-wrap:not(.metric-span-wide) .metric-card{border:0;background:transparent;padding:0}
+.metrics-items .metric-reading-wrap:not(.metric-span-wide) .metric-card-heading{margin-bottom:7px}
+.metrics-items .metric-reading-wrap:not(.metric-span-wide) .metric-reading-fields{grid-template-columns:1fr}
+.metrics-items .metric-reading-wrap.metric-span-wide .metric-reading-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.metrics-items .metric-layout-expanded .metric-card{padding:15px}
+.metrics-items .metric-layout-wide .metric-card{padding:13px}
+.metrics-items .metric-layout-compact .metric-card{padding:11px}
+@media(max-width:390px){
+ .metrics-items{gap:9px}
+ .metrics-items .metric-direct-input{font-size:clamp(20px,6vw,26px);padding-inline:8px}
+ .metrics-items .metric-direct-unit{font-size:10px}
+ .metrics-items .metric-sleep-card .sleep-inputs{gap:8px}
+ .metrics-items .metric-choice-grid{gap:5px}
+ .metrics-items .metric-choice{padding-inline:3px;font-size:10px}
+ .metrics-items .metric-reading-wrap.metric-span-wide .metric-reading-fields{grid-template-columns:1fr}
+}
