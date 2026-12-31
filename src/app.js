@@ -1207,7 +1207,7 @@ function metricDefinitionMarkup(def,d){
  else if(def.type==="checkbox")markup='<label class="metric-card metric-check-card" style="--metric-accent:'+metricColorValue(def.color)+'"><span class="metric-icon">'+esc(def.icon||"✦")+'</span><strong>'+esc(def.title)+'</strong><input type="checkbox" data-metric="'+esc(def.id)+'" '+(String(d.metrics?.[def.id]??"")==="1"?"checked":"")+'></label>';
  else markup=metricTextMarkup(def.title,def.id,"Записать…",d,def.icon,def.unit,def.color);
  const layout=["compact","wide","expanded"].includes(def.layout)?def.layout:(def.type==="interval"||def.type==="prayers"?"expanded":def.type==="choice"||def.id==="energy"?"wide":"compact");
- return '<div class="metric-layout metric-layout-'+layout+'" data-metric-id="'+esc(def.id)+'" data-metric-layout="'+layout+'">'+markup+'</div>';
+ return '<div class="metric-layout metric-layout-'+layout+'" data-metric-id="'+esc(def.id)+'" data-metric-layout="'+layout+'"><button type="button" class="metric-drag-handle" aria-label="Переместить показатель '+esc(def.title)+'" title="Удерживай, чтобы переместить" draggable="false"><span aria-hidden="true">⠿</span></button>'+markup+'</div>';
 }
 let metricDragCleanup=null;
 function layoutMetricGrid(container){
@@ -1287,11 +1287,14 @@ function bindMetricDrag(){
   animationFrame=requestAnimationFrame(autoScroll);
  };
  const onPointerDown=event=>{
-  if(event.pointerType==="mouse"&&event.button!==0)return;
-  const card=event.target.closest(".metric-layout[data-metric-id]");
-  if(!card||!container.contains(card)||event.target.closest("input,select,textarea,button,label,[contenteditable=true]"))return;
+  if(!event.isPrimary||(event.pointerType==="mouse"&&event.button!==0))return;
+  const handle=event.target.closest(".metric-drag-handle");
+  if(!handle||!container.contains(handle))return;
+  const card=handle.closest(".metric-layout[data-metric-id]");
+  if(!card)return;
   clearTimer();pending={card,pointerId:event.pointerId,x:event.clientX,y:event.clientY};
-  timer=setTimeout(startDrag,430);
+  try{container.setPointerCapture(event.pointerId)}catch(error){}
+  timer=setTimeout(startDrag,320);
  };
  const onPointerMove=event=>{
   if(drag&&event.pointerId===drag.pointerId){
