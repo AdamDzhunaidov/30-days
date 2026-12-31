@@ -837,7 +837,6 @@ function openChallengeEditor(id,seed={}){
    current.linkedHabitId=linkedHabitId;
    if(startChanged){try{moveChallengeTimeline(current,startDate)}catch(moveError){db.challenges=snapshot;db.habitEntries=habitEntriesSnapshot;for(const [date,checks] of Object.entries(dayChecksSnapshot)){const day=db.days?.[date];if(!day)continue;if(checks===null)delete day.habitChecks;else day.habitChecks=checks}error.textContent=moveError.message||"Не удалось перенести отметки. Изменения не сохранены.";error.hidden=false;return}}
    let history=normaliseScheduleHistory(current.scheduleHistory,current.startDate,current.schedule);
-   if(startChanged)history=history.map(item=>({fromDate:shift(item.fromDate,Math.round((fromKey(startDate)-fromKey(ch.startDate))/86400000)),schedule:item.schedule}));
    if(scheduleChanged)history=updateScheduleHistory({...current,startDate},nextSchedule,nextScheduleEffectiveDate(oldSchedule,nextSchedule));
    Object.assign(current,{name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:history,linkedHabitId,updatedAt:timestamp});
    if(current.status==="scheduled"&&current.startDate<=today())current.status="active";
