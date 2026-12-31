@@ -2112,7 +2112,7 @@ function modal(html){
 }
 function timePickerMarkup(id,value=""){
  const selected=String(value||"");
- return '<div class="time-picker"><span class="time-picker-control"><button type="button" class="time-picker-trigger" data-time-open="'+id+'" aria-label="Выбрать время"><span class="time-picker-symbol" aria-hidden="true">◷</span><span data-time-label>'+esc(selected||"Время")+'</span></button><input id="'+id+'" class="time-picker-native" type="time" value="'+esc(selected)+'" aria-label="Время" "></span><button type="button" class="time-clear" data-time-clear="'+id+'" '+(selected?"":"hidden")+' aria-label="Убрать время">×</button></div>';
+ return '<div class="time-picker"><span class="time-picker-control"><button type="button" class="time-picker-trigger" data-time-open="'+id+'" aria-label="Выбрать время"><span class="time-picker-symbol" aria-hidden="true">◷</span><span data-time-label>'+esc(selected||"Время")+'</span></button><input id="'+id+'" class="time-picker-native" type="time" value="'+esc(selected)+'" aria-label="Время"></span><button type="button" class="time-clear" data-time-clear="'+id+'" '+(selected?"":"hidden")+' aria-label="Убрать время">×</button></div>';
 }
 function bindTimePicker(root,id){
  const input=root.querySelector("#"+id),label=root.querySelector("[data-time-label]"),clear=root.querySelector("[data-time-clear]"),trigger=root.querySelector("[data-time-open]");
