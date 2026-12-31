@@ -925,7 +925,7 @@ app.querySelectorAll("[data-habit-toggle]").forEach(button=>button.onclick=async
  });app.querySelector("[data-add-day-habit]")?.addEventListener("click",()=>editHabitProfile(null));
 app.querySelector("[data-save-template]")?.addEventListener("click",()=>saveDayAsTemplate(d));app.querySelector("[data-finish-day]")?.addEventListener("click",()=>d.completedAt?showDayReport(d):finishDay(d));app.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>openAdd(b.dataset.add));app.querySelectorAll("[data-toggle]").forEach(b=>b.onclick=()=>{const section=b.closest(".section"),list=section?.querySelector(".task-list");if(!list)return;const collapsed=list.classList.toggle("hidden");b.setAttribute("aria-expanded",String(!collapsed));section.classList.toggle("is-collapsed",collapsed)});
 app.querySelectorAll("[data-metric-scale]").forEach(input=>input.oninput=()=>{const output=app.querySelector('[data-metric-scale-value="'+input.dataset.metricScale+'"]');if(output)output.textContent=input.value});
-app.querySelectorAll("[data-metric]").forEach(input=>input.onchange=()=>{}
+app.querySelectorAll("[data-metric]").forEach(input=>input.onchange=()=>{
  const id=input.dataset.metric,raw=input.type==="checkbox"?(input.checked?"1":""):input.value.trim(),maxValue=input.dataset.metricMax;
  if(maxValue&&raw&&(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)>Number(maxValue))){
   setFieldStatus(input,"Допустимое значение: целое число от 0 до "+maxValue+".",true);
