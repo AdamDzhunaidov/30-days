@@ -1,7 +1,7 @@
 const DAY_MS = 86400000;
 
 function assertDateKey(value, label) {
-  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     throw new TypeError(label + " must be a YYYY-MM-DD date.");
   }
   const [year, month, day] = value.split("-").map(Number);
@@ -57,7 +57,7 @@ export function shiftChallengeTimelineData({
   let shiftedCompletedAt = completedAt;
   if (completedAt) {
     const completedDate = String(completedAt).slice(0, 10);
-    if (/^\\d{4}-\\d{2}-\\d{2}$/.test(completedDate)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(completedDate)) {
       assertDateKey(completedDate, "completedAt");
       shiftedCompletedAt = shiftDateKey(completedDate, deltaDays) + String(completedAt).slice(10);
     }
