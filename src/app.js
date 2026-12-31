@@ -537,7 +537,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.45</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.46</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="plannerSettings")return renderPlannerSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
 function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -1290,6 +1290,18 @@ function renderCalendar(){
 }function bindNav(){app.querySelectorAll("[data-screen]").forEach(b=>{b.classList.toggle("active",b.dataset.screen==="settings"?(screen==="settings"||screen==="plannerSettings"):b.dataset.screen===screen);b.onclick=()=>{screen=b.dataset.screen;if(screen==="day")selectedDate=today();if(screen==="challenge"){selectedChallengeId=null;challengeCalendarExpanded=false}render()}})}
 function rangeStats(start,end){const keys=Object.keys(db.days||{}).filter(k=>k>=start&&k<=end&&k<=today()).sort(),scores=keys.map(k=>progress(db.days[k])).filter(x=>x!==null),average=scores.length?Math.round(scores.reduce((sum,x)=>sum+x,0)/scores.length):null;return{keys,scores,average,successful:scores.filter(x=>x>=(Number(db.threshold)||70)).length,best:keys.map(k=>({key:k,value:progress(db.days[k])})).filter(x=>x.value!==null).sort((a,b)=>b.value-a.value)[0]||null}}
 function streakStats(threshold){const dates=Object.keys(db.days||{}).filter(k=>k<=today()&&progress(db.days[k])!==null).sort();let best=0,run=0,previous=null;for(const k of dates){const p=progress(db.days[k]);if(p>=threshold){run=previous&&shift(previous,1)===k?run+1:1;best=Math.max(best,run)}else run=0;previous=k}let cursor=today(),todayRecord=db.days[cursor],todayProgress=todayRecord?progress(todayRecord):null;if(!todayRecord||(!todayRecord.completedAt&&(todayProgress===null||todayProgress<threshold)))cursor=shift(cursor,-1);let current=0;for(;;){const d=db.days[cursor],p=d?progress(d):null;if(p===null||p<threshold)break;current++;cursor=shift(cursor,-1)}return{current,best}}
+function analyticsChallengePanel(){
+ const challenges=(db.challenges||[]).filter(challenge=>challenge.status!=="archived");
+ const rows=challenges.map(challenge=>{
+  const end=challengeEffectiveEndDate(challenge),scheduled=[];
+  for(let date=challenge.startDate;date<=end&&date<=today();date=shift(date,1))if(challengeInRange(challenge,date))scheduled.push(date);
+  const done=scheduled.filter(date=>getChallengeEntry(challenge,date).status==="done").length;
+  const percent=scheduled.length?Math.round(done/scheduled.length*100):0;
+  const state=challengeStateLabel(challenge);
+  return '<button type="button" class="analytics-challenge-row" data-analytics-challenge="'+esc(challenge.id)+'"><span class="analytics-challenge-copy"><strong>'+esc(challenge.name)+'</strong><small>'+esc(state)+' · '+done+'/'+scheduled.length+' выполнено</small><span class="track"><span class="fill" style="width:'+percent+'%"></span></span></span><b>'+percent+'%</b></button>';
+ }).join("");
+ return '<section class="panel"><div class="panel-heading"><h2>Челленджи</h2><span class="subtle">'+challenges.length+' всего</span></div>'+(rows||'<p class="subtle">Пока нет челленджей.</p>')+'</section>';
+}
 function renderAnalytics(){const now=fromKey(today()),monthStart=today().slice(0,7)+'-01',monday=new Date(now);monday.setDate(monday.getDate()-(monday.getDay()+6)%7);const weekStart=dateKey(monday),week=rangeStats(weekStart,today()),month=rangeStats(monthStart,today()),entries=Object.keys(db.days||{}).filter(k=>k<=today()).sort(),scores=entries.map(k=>progress(db.days[k])).filter(x=>x!==null),mean=scores.length?Math.round(scores.reduce((a,b)=>a+b,0)/scores.length):null,threshold=Number(db.threshold)||70,streaks=streakStats(threshold);let totalTasks=0,doneTasks=0,totalHabits=0,doneHabits=0;const sectionStats={};for(const k of entries){const d=db.days[k];for(const s of d.sections||[]){if(!sectionStats[s.id])sectionStats[s.id]={name:s.name,total:0,done:0};for(const t of s.tasks||[]){if(t.status==='na')continue;const w=Number(t.weight)||1;sectionStats[s.id].total+=w;totalTasks+=w;if(t.done){sectionStats[s.id].done+=w;doneTasks+=w}}}}const recent=Array.from({length:7},(_,i)=>{const k=shift(today(),i-6),d=db.days[k],p=d?progress(d):null;return{k,p}});const bars=recent.map(x=>'<div class="analytics-day"><div class="analytics-bar-wrap"><div class="analytics-bar '+(x.p===null?'empty':x.p>=threshold?'good':'')+'" style="height:'+(x.p===null?3:x.p)+'%"></div></div><span>'+fromKey(x.k).getDate()+'</span></div>').join('');const sections=Object.values(sectionStats).map(s=>{const p=s.total?Math.round(s.done/s.total*100):0;return '<div class="analytics-section"><div class="progress-row"><span>'+esc(s.name)+'</span><strong>'+p+'%</strong></div><div class="track"><div class="fill" style="width:'+p+'%"></div></div></div>'}).join('');const monthDays=month.keys.map(k=>({k,p:progress(db.days[k])}));const monthBars=monthDays.map(x=>'<div class="month-day"><div class="month-bar '+(x.p===null?'empty':x.p>=threshold?'good':'')+'" style="height:'+Math.max(3,Math.round((x.p||0)*.62))+'%"></div><span>'+fromKey(x.k).getDate()+'</span></div>').join('');const habitTotals=(db.habits||[]).reduce((sum,habit)=>{const stats=habitRangeStats(habit,habit.startDate,today());sum.total+=stats.total;sum.done+=stats.done;return sum},{total:0,done:0});totalHabits=habitTotals.total;doneHabits=habitTotals.done;
 const habitRows=(db.habits||[]).map(habit=>{
  const weekStats=habitRangeStats(habit,weekStart,today()),monthStats=habitRangeStats(habit,monthStart,today());
@@ -1509,10 +1521,31 @@ function editDaySection(id){const d=getDay(),s=d?.sections.find(x=>x.id===id);if
 function openDayTaskMenu(sid,id){
  const day=getDay(selectedDate),section=day?.sections?.find(item=>item.id===sid),task=section?.tasks?.find(item=>item.id===id);
  if(!task)return;
- const el=modal('<div class="day-task-menu"><span class="day-task-menu-kicker">ДЕЙСТВИЕ</span><h2>'+esc(task.icon?task.icon+" ":"")+esc(task.name)+'</h2><button type="button" class="secondary full" data-day-task-edit>Изменить</button><button type="button" class="danger-action full" data-day-task-delete>Удалить</button><button type="button" class="secondary full" data-day-task-close>Закрыть</button></div>');
- el.querySelector("[data-day-task-edit]").onclick=()=>{el.remove();editDayTask(sid,id)};
- el.querySelector("[data-day-task-delete]").onclick=()=>{el.remove();openDayTaskDeleteConfirmation(sid,id)};
- el.querySelector("[data-day-task-close]").onclick=()=>el.remove();
+ document.querySelector(".task-action-popover")?.remove();
+ const row=app.querySelector('[data-task-row="'+CSS.escape(sid+"|"+id)+'"]');
+ const rect=row?.getBoundingClientRect();
+ const menu=document.createElement("div");menu.className="task-action-popover";menu.setAttribute("role","menu");menu.setAttribute("aria-label","Действия с задачей");
+ menu.innerHTML='<button type="button" role="menuitem" data-task-action-edit><span aria-hidden="true">✎</span>Изменить</button><button type="button" role="menuitem" class="is-danger" data-task-action-delete><span aria-hidden="true">⌫</span>Удалить</button>';
+ document.body.append(menu);
+ const width=menu.offsetWidth||176,height=menu.offsetHeight||104,gap=8;
+ let left=rect?rect.right-width:window.innerWidth-width-16;
+ left=Math.max(12,Math.min(window.innerWidth-width-12,left));
+ let top=rect?rect.bottom+gap:window.innerHeight-height-20;
+ if(top+height>window.innerHeight-12)top=Math.max(12,(rect?rect.top-height-gap:window.innerHeight-height-20));
+ menu.style.left=left+"px";menu.style.top=top+"px";
+ const close=()=>{menu.remove();document.removeEventListener("pointerdown",outside,true);document.removeEventListener("keydown",escape)};
+ const outside=event=>{if(!menu.contains(event.target))close()};
+ const escape=event=>{if(event.key==="Escape")close()};
+ requestAnimationFrame(()=>{document.addEventListener("pointerdown",outside,true);document.addEventListener("keydown",escape)});
+ menu.querySelector("[data-task-action-edit]").onclick=()=>{close();editDayTask(sid,id)};
+ menu.querySelector("[data-task-action-delete]").onclick=async()=>{
+  const latest=getDay(selectedDate)?.sections?.find(item=>item.id===sid),current=latest?.tasks?.find(item=>item.id===id);
+  if(!latest||!current){close();return}
+  const before=latest.tasks.slice();latest.tasks=latest.tasks.filter(item=>item.id!==id);
+  const removeButton=menu.querySelector("[data-task-action-delete]");removeButton.disabled=true;removeButton.textContent="Удаляем…";
+  try{await save(true);close();render()}
+  catch(error){latest.tasks=before;removeButton.disabled=false;removeButton.textContent="Удалить";console.error(error);alert("Не удалось удалить задачу. Изменения отменены.")}
+ };
 }
 function editDayTask(sid,id){
  const day=getDay(selectedDate),section=day?.sections?.find(item=>item.id===sid),task=section?.tasks?.find(item=>item.id===id);
