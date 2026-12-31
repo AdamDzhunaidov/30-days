@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { computeMetricGridPlacements, metricGridSpan } from "../src/metric-grid.mjs";
 import { shiftChallengeTimelineData } from "../src/challenge-timeline.mjs";
 
@@ -82,4 +83,23 @@ test("challenge date shift refuses external destination conflicts without mutati
     "2026-12-30": { workout: { status: "done" } },
     "2027-01-02": { workout: { status: "missed" } }
   });
+});
+
+
+test("challenge quick actions use the same persistent entry path as the habit link", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.match(app, /function challengeCanQuickMark\\(/);
+  assert.match(app, /function dailyChallengeActionsMarkup\\(/);
+  assert.match(app, /function bindChallengeQuickActions\\(/);
+  assert.match(app, /persistChallengeEntry\\(ch,date,next,current\\.note\\|\\|\\"\\"\\)/);
+  assert.match(app, /if\\(ch\\.linkedHabitId&&habitProfile\\(ch\\.linkedHabitId\\)\\)return persistHabitEntry\\(date,ch\\.linkedHabitId, status,cleanNote\\)/);
+  assert.match(app, /challengeQuickActionMarkup\\(ch,today\\(\\),true\\)/);
+  assert.match(app, /dailyChallengeActionsMarkup\\(selectedDate\\)/);
+});
+
+test("challenge editor explains the two tracking modes in plain language", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.match(app, /Отдельный учёт — только в челлендже/);
+  assert.match(app, /Общий учёт · /);
+  assert.match(app, /Расписание берётся из привычки/);
 });
