@@ -70,18 +70,18 @@ test("challenge date shift preserves entries across an overlapping year boundary
 test("challenge date shift refuses external destination conflicts without mutating input", () => {
   const original = {
     "2026-12-30": { workout: { status: "done" } },
-    "2027-01-02": { workout: { status: "missed" } }
+    "2026-12-31": { workout: { status: "missed" } }
   };
   assert.throws(() => shiftChallengeTimelineData({
     oldStart: "2026-12-30",
     newStart: "2026-12-31",
-    oldEnd: "2026-12-31",
+    oldEnd: "2026-12-30",
     habitEntries: original,
     habitId: "workout"
   }), /уже есть запись/);
   assert.deepEqual(original, {
     "2026-12-30": { workout: { status: "done" } },
-    "2027-01-02": { workout: { status: "missed" } }
+    "2026-12-31": { workout: { status: "missed" } }
   });
 });
 
@@ -92,7 +92,7 @@ test("challenge quick actions use the same persistent entry path as the habit li
   assert.match(app, /function dailyChallengeActionsMarkup\\(/);
   assert.match(app, /function bindChallengeQuickActions\\(/);
   assert.match(app, /persistChallengeEntry\\(ch,date,next,current\\.note\\|\\|\\"\\"\\)/);
-  assert.match(app, /if\\(ch\\.linkedHabitId&&habitProfile\\(ch\\.linkedHabitId\\)\\)return persistHabitEntry\\(date,ch\\.linkedHabitId, status,cleanNote\\)/);
+  assert.match(app, /if\\(ch\\.linkedHabitId&&habitProfile\\(ch\\.linkedHabitId\\)\\)return persistHabitEntry\\(date,ch\\.linkedHabitId,status,cleanNote\\)/);
   assert.match(app, /challengeQuickActionMarkup\\(ch,today\\(\\),true\\)/);
   assert.match(app, /dailyChallengeActionsMarkup\\(selectedDate\\)/);
 });
