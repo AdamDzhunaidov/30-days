@@ -564,27 +564,26 @@ function challengePauseDays(ch,start,endExclusive){
 }
 function moveChallengeTimeline(ch,newStartDate){
  const oldStart=ch.startDate;if(oldStart===newStartDate)return;
- const delta=Math.round((fromKey(newStartDate)-fromKey(oldStart))/86400000),oldEnd=challengeEffectiveEndDate(ch);
- const shiftedRecords={};
- for(const [date,entry] of Object.entries(challengeRecords(ch)))shiftedRecords[shift(date,delta)]=entry;
- const shiftedPauses=(ch.pausePeriods||[]).map(period=>({startDate:shift(period.startDate,delta),endDate:period.endDate?shift(period.endDate,delta):null}));
- const shiftedHistory=normaliseScheduleHistory(ch.scheduleHistory,oldStart,ch.schedule).map(item=>({fromDate:shift(item.fromDate,delta),schedule:item.schedule}));
+ const oldEnd=challengeEffectiveEndDate(ch);
+ const shifted=shiftChallengeTimelineData({
+  oldStart,newStart:newStartDate,oldEnd,
+  records:challengeRecords(ch),pausePeriods:ch.pausePeriods||[],
+  scheduleHistory:normaliseScheduleHistory(ch.scheduleHistory,oldStart,ch.schedule),
+  completedAt:ch.completedAt,habitEntries:db.habitEntries||{},habitId:ch.linkedHabitId||null
+ });
  if(ch.linkedHabitId){
-  const habitId=ch.linkedHabitId,entries=db.habitEntries||{},moves=[];
-  for(const [date,dayEntries] of Object.entries(entries))if(date>=oldStart&&date<=oldEnd&&dayEntries?.[habitId])moves.push({from:date,to:shift(date,delta),entry:JSON.parse(JSON.stringify(dayEntries[habitId]))});
-  const sourceDates=new Set(moves.map(move=>move.from));
-  for(const move of moves){const destination=entries[move.to]?.[habitId];if(destination&&!sourceDates.has(move.to))throw new Error("На новой дате "+move.to+" уже есть запись связанной привычки. Перенос отменён, чтобы не потерять историю.");}
-  for(const move of moves){
-   if(entries[move.from]){delete entries[move.from][habitId];if(!Object.keys(entries[move.from]).length)delete entries[move.from]}
-   if(!isRecord(entries[move.to]))entries[move.to]={};
-   entries[move.to][habitId]=move.entry;
-   const sourceDay=db.days?.[move.from],targetDay=db.days?.[move.to];
-   if(sourceDay?.habitChecks)delete sourceDay.habitChecks[habitId];
-   if(targetDay){if(!isRecord(targetDay.habitChecks))targetDay.habitChecks={};if(move.entry.status==="done")targetDay.habitChecks[habitId]=true;else delete targetDay.habitChecks[habitId]}
+  // Clear all source mirrors before writing destinations so overlapping date ranges stay intact.
+  for(const move of shifted.habitMoves){const sourceDay=db.days?.[move.from];if(sourceDay?.habitChecks)delete sourceDay.habitChecks[ch.linkedHabitId]}
+  for(const move of shifted.habitMoves){
+   const targetDay=db.days?.[move.to];if(!targetDay)continue;
+   if(!isRecord(targetDay.habitChecks))targetDay.habitChecks={};
+   if(move.entry.status==="done")targetDay.habitChecks[ch.linkedHabitId]=true;
+   else delete targetDay.habitChecks[ch.linkedHabitId];
   }
+  db.habitEntries=shifted.habitEntries;
  }
- ch.startDate=newStartDate;ch.records=shiftedRecords;ch.pausePeriods=shiftedPauses;ch.scheduleHistory=shiftedHistory;
- if(ch.completedAt){const completed=String(ch.completedAt).slice(0,10);if(isValidDateKey(completed))ch.completedAt=shift(completed,delta)+String(ch.completedAt).slice(10)}
+ ch.startDate=newStartDate;ch.records=shifted.records;ch.pausePeriods=shifted.pausePeriods;
+ ch.scheduleHistory=shifted.scheduleHistory;ch.completedAt=shifted.completedAt;
 }
 function challengeEffectiveEndDate(ch){
  const base=shift(ch.startDate,(Number(ch.durationDays)||30)-1);
