@@ -538,7 +538,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.47</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.49</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="plannerSettings")return renderPlannerSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
 function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -721,7 +721,7 @@ function openChallengeEditor(id,seed={}){
  const existing=id?db.challenges.find(item=>item.id===id):null;
  if(id&&!existing)return;
  const ch=existing?JSON.parse(JSON.stringify(existing)):null,initial=isRecord(seed)?seed:{};
- const schedule=normaliseSchedule(ch?.schedule||initial.schedule),availableHabits=(db.habits||[]).filter(h=>h.active!==false&&h.status!=="archived");
+ const schedule=normaliseSchedule(ch?.schedule||initial.schedule),availableHabits=(db.habits||[]).filter(h=>(h.active!==false&&h.status!=="archived")||h.id===ch?.linkedHabitId);
  const weekdayNames=[{id:1,name:"Пн"},{id:2,name:"Вт"},{id:3,name:"Ср"},{id:4,name:"Чт"},{id:5,name:"Пт"},{id:6,name:"Сб"},{id:7,name:"Вс"}];
  const weekdayMarkup=weekdayNames.map(day=>'<label class="weekday-option"><input type="checkbox" data-challenge-weekday value="'+day.id+'" '+(schedule.weekdays.includes(day.id)?"checked":"")+'><span>'+day.name+'</span></label>').join("");
  const habitOptions=availableHabits.map(habit=>'<option value="'+esc(habit.id)+'" '+((ch?.linkedHabitId||initial.linkedHabitId)===habit.id?"selected":"")+'>'+esc(habit.icon+" "+habit.name)+'</option>').join("");
