@@ -754,7 +754,8 @@ function openChallengeEditor(id,seed={}){
  if(id&&!existing)return;
  const ch=existing?JSON.parse(JSON.stringify(existing)):null,initial=isRecord(seed)?seed:{};
  const linkedHabitAtOpen=ch?.linkedHabitId?habitProfile(ch.linkedHabitId):null;
- const schedule=normaliseSchedule(linkedHabitAtOpen?.schedule||ch?.schedule||initial.schedule),availableHabits=(db.habits||[]).filter(h=>(h.active!==false&&h.status!=="archived")||h.id===ch?.linkedHabitId);
+ const editorStartDate=ch?.startDate||initial.startDate||today();
+ const schedule=normaliseSchedule(linkedHabitAtOpen?habitScheduleForDate(linkedHabitAtOpen,editorStartDate):ch?.schedule||initial.schedule),availableHabits=(db.habits||[]).filter(h=>(h.active!==false&&h.status!=="archived")||h.id===ch?.linkedHabitId);
  const weekdayNames=[{id:1,name:"Пн"},{id:2,name:"Вт"},{id:3,name:"Ср"},{id:4,name:"Чт"},{id:5,name:"Пт"},{id:6,name:"Сб"},{id:7,name:"Вс"}];
  const weekdayMarkup=weekdayNames.map(day=>'<label class="weekday-option"><input type="checkbox" data-challenge-weekday value="'+day.id+'" '+(schedule.weekdays.includes(day.id)?"checked":"")+'><span>'+day.name+'</span></label>').join("");
  const habitOptions=availableHabits.map(habit=>'<option value="'+esc(habit.id)+'" '+((ch?.linkedHabitId||initial.linkedHabitId)===habit.id?"selected":"")+'>'+"Общий учёт · "+esc(habit.icon+" "+habit.name)+'</option>').join("");
@@ -829,6 +830,7 @@ function openChallengeEditor(id,seed={}){
   syncSchedule();syncPreview();button.closest("details").open=false;
  });
  ["#challenge-name","#challenge-description","#challenge-duration"].forEach(selector=>el.querySelector(selector).addEventListener("input",syncPreview));
+ el.querySelector("#challenge-start").addEventListener("change",()=>{syncSchedule();syncPreview()});
  el.querySelectorAll("[data-challenge-weekday]").forEach(input=>input.addEventListener("change",syncSchedule));
  el.querySelector("#challenge-times")?.addEventListener("input",syncSchedule);
  el.querySelector("[data-challenge-editor-close]").onclick=()=>el.remove();
