@@ -63,7 +63,7 @@ function normaliseMetricDefinitions(items){
   result.push({
    id,title,icon:String(raw.icon||"✦").slice(0,8),color:normaliseMetricColor(raw.color,metricDefaultColor(id)),
    type,unit:String(raw.unit||"").slice(0,20),
-   layout:["compact","wide","expanded"].includes(raw.layout)?raw.layout:(type==="interval"||type==="prayers"?"expanded":type==="choice"||id==="energy"?"wide":"compact"),
+   layout:["compact","wide","expanded"].includes(raw.layout)?raw.layout:(type==="interval"||type==="prayers"?"expanded":type==="choice"||id==="energy"||type==="reading"&&raw.mode==="both"?"wide":"compact"),
    mode:["pages","time","both"].includes(raw.mode)?raw.mode:"pages",
    durationFormat:raw.durationFormat==="hoursMinutes"||(type==="duration"&&id==="screenTime"&&raw.durationFormat===undefined)?"hoursMinutes":"minutes",
    options:Array.isArray(raw.options)?raw.options.map(value=>String(value).trim().slice(0,32)).filter(Boolean).slice(0,12):[],
