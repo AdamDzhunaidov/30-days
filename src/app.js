@@ -827,7 +827,7 @@ function openChallengeEditor(id,seed={}){
      const conflicts=[];
      for(const [date,entry] of Object.entries(records))if(entry?.status&&entry.status!=="pending"){
       const existingEntry=getHabitEntry(date,linkedHabitId);
-      if(existingEntry.status!=="pending"&&existingEntry.status!==entry.status)conflicts.push(date);
+      if(existingEntry.status!=="pending"&&(existingEntry.status!==entry.status||String(existingEntry.note||"")!==String(entry.note||"")))conflicts.push(date);
      }
      if(conflicts.length){error.textContent="У выбранной привычки уже есть другие отметки ("+conflicts.slice(0,3).join(", ")+"). Сначала разреши эти совпадения.";error.hidden=false;return}
      for(const [date,entry] of Object.entries(records))if(entry?.status&&entry.status!=="pending")setHabitEntry(date,linkedHabitId,entry.status,entry.note||"");
