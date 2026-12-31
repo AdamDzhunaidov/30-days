@@ -537,7 +537,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.46</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.47</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="plannerSettings")return renderPlannerSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
 function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -1530,8 +1530,9 @@ function openDayTaskMenu(sid,id){
  const width=menu.offsetWidth||176,height=menu.offsetHeight||104,gap=8;
  let left=rect?rect.right-width:window.innerWidth-width-16;
  left=Math.max(12,Math.min(window.innerWidth-width-12,left));
- let top=rect?rect.bottom+gap:window.innerHeight-height-20;
- if(top+height>window.innerHeight-12)top=Math.max(12,(rect?rect.top-height-gap:window.innerHeight-height-20));
+ let top=rect?rect.top-height-gap:window.innerHeight-height-20;
+ if(top<12){const below=rect?rect.bottom+gap:window.innerHeight-height-20;top=below+height<=window.innerHeight-12?below:12}
+ top=Math.max(12,Math.min(window.innerHeight-height-12,top));
  menu.style.left=left+"px";menu.style.top=top+"px";
  const close=()=>{menu.remove();document.removeEventListener("pointerdown",outside,true);document.removeEventListener("keydown",escape)};
  const outside=event=>{if(!menu.contains(event.target))close()};
@@ -1853,18 +1854,13 @@ function modal(html){
 }
 function timePickerMarkup(id,value=""){
  const selected=String(value||"");
- return '<div class="time-picker"><span class="time-picker-control"><button type="button" class="time-picker-trigger" data-time-open="'+id+'" aria-label="Выбрать время"><span class="time-picker-symbol" aria-hidden="true">◷</span><span data-time-label>'+esc(selected||"Время")+'</span></button><input id="'+id+'" class="time-picker-native" type="time" value="'+esc(selected)+'" aria-label="Время" tabindex="-1"></span><button type="button" class="time-clear" data-time-clear="'+id+'" '+(selected?"":"hidden")+' aria-label="Убрать время">×</button></div>';
+ return '<div class="time-picker"><span class="time-picker-control"><button type="button" class="time-picker-trigger" data-time-open="'+id+'" aria-label="Выбрать время"><span class="time-picker-symbol" aria-hidden="true">◷</span><span data-time-label>'+esc(selected||"Время")+'</span></button><input id="'+id+'" class="time-picker-native" type="time" value="'+esc(selected)+'" aria-label="Время" "></span><button type="button" class="time-clear" data-time-clear="'+id+'" '+(selected?"":"hidden")+' aria-label="Убрать время">×</button></div>';
 }
 function bindTimePicker(root,id){
  const input=root.querySelector("#"+id),label=root.querySelector("[data-time-label]"),clear=root.querySelector("[data-time-clear]"),trigger=root.querySelector("[data-time-open]");
  if(!input||!label||!clear||!trigger)return()=>{};
  const sync=()=>{label.textContent=input.value||"Время";trigger.setAttribute("aria-label",input.value?"Время: "+input.value:"Выбрать время");clear.hidden=!input.value};
- const openPicker=()=>{
-  try{if(typeof input.showPicker==="function"){input.showPicker();return}}catch(error){}
-  try{input.focus({preventScroll:true})}catch{input.focus()}
-  input.click();
- };
- trigger.addEventListener("click",openPicker);
+ // Let the native input receive the user's tap directly; iOS Safari can then present its picker.
  input.addEventListener("input",sync);input.addEventListener("change",sync);
  clear.onclick=()=>{input.value="";sync()};
  sync();return sync;
