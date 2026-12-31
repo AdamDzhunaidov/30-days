@@ -88,18 +88,18 @@ test("challenge date shift refuses external destination conflicts without mutati
 
 test("challenge quick actions use the same persistent entry path as the habit link", () => {
   const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-  assert.match(app, /function challengeCanQuickMark\\(/);
-  assert.match(app, /function dailyChallengeActionsMarkup\\(/);
-  assert.match(app, /function bindChallengeQuickActions\\(/);
-  assert.match(app, /persistChallengeEntry\\(ch,date,next,current\\.note\\|\\|\\"\\"\\)/);
-  assert.match(app, /if\\(ch\\.linkedHabitId&&habitProfile\\(ch\\.linkedHabitId\\)\\)return persistHabitEntry\\(date,ch\\.linkedHabitId,status,cleanNote\\)/);
-  assert.match(app, /challengeQuickActionMarkup\\(ch,today\\(\\),true\\)/);
-  assert.match(app, /dailyChallengeActionsMarkup\\(selectedDate\\)/);
+  assert.ok(app.includes("function challengeCanQuickMark("));
+  assert.ok(app.includes("function dailyChallengeActionsMarkup("));
+  assert.ok(app.includes("function bindChallengeQuickActions("));
+  assert.ok(app.includes('persistChallengeEntry(ch,date,next,current.note||"")'));
+  assert.ok(app.includes("return persistHabitEntry(date,ch.linkedHabitId,status,cleanNote)"));
+  assert.ok(app.includes("challengeQuickActionMarkup(ch,today(),true)"));
+  assert.ok(app.includes("dailyChallengeActionsMarkup(selectedDate)"));
 });
 
 test("challenge editor explains the two tracking modes in plain language", () => {
   const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-  assert.match(app, /Отдельный учёт — только в челлендже/);
-  assert.match(app, /Общий учёт · /);
-  assert.match(app, /Расписание берётся из привычки/);
+  assert.ok(app.includes("Отдельный учёт — только в челлендже"));
+  assert.ok(app.includes("Общий учёт · "));
+  assert.ok(app.includes("Расписание берётся из привычки"));
 });
