@@ -872,3 +872,15 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
  .metrics-items .metric-sleep-card .sleep-inputs{gap:9px!important}
  .metrics-items .metric-sleep-card .sleep-inputs input{height:48px;min-height:48px;padding-inline:5px;font-size:15px}
 }
+
+
+/* v0.49 — clear habit-link settings and drag affordance */
+.challenge-link-settings{display:grid;gap:10px;padding:14px;border:1px solid var(--line-soft);border-radius:15px;background:var(--panel2)}
+.challenge-link-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.challenge-link-heading strong{font-size:14px}
+.challenge-link-heading small{color:var(--muted);font-size:11px}
+.challenge-link-settings>label{color:var(--muted);font-size:12px;font-weight:650}
+.challenge-link-settings select{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);font:inherit}
+.challenge-link-settings .subtle{margin:0;font-size:11px;line-height:1.45}
+.metrics-items .metric-layout{cursor:grab}
+.metrics-items .metric-layout.is-dragging{cursor:grabbing}
