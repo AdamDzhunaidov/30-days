@@ -1,3 +1,5 @@
+import { computeMetricGridPlacements } from "./metric-grid.mjs";
+import { shiftChallengeTimelineData } from "./challenge-timeline.mjs";
 const SECTION_SEED=[{id:"morning",name:"Утро",icon:"🌅",tasks:[]},{id:"work",name:"Работа",icon:"💼",tasks:[]},{id:"personal",name:"Личное",icon:"👤",tasks:[]},{id:"activity",name:"Активность",icon:"💪",tasks:[]},{id:"growth",name:"Саморазвитие",icon:"📚",tasks:[]},{id:"evening",name:"Вечер",icon:"🌆",tasks:[]}];
 const TASK_RECOMMENDATIONS={morning:[{name:"Проснуться и встать",icon:"🌅"},{name:"Утренняя молитва или тихое время",icon:"🤲"},{name:"Заправить кровать",icon:"🛏️"},{name:"Умыться",icon:"💧"},{name:"Почистить зубы",icon:"🪥"},{name:"Принять душ",icon:"🚿"},{name:"Уход за собой",icon:"🧴"},{name:"Завтрак",icon:"🍳"},{name:"Прочитать несколько страниц",icon:"📖"},{name:"Составить план на день",icon:"📝"}],evening:[{name:"Прогулка после ужина",icon:"🚶"},{name:"Вечерний уход",icon:"🧴"},{name:"Подвести итоги дня",icon:"📓"},{name:"Подготовить вещи на завтра",icon:"🎒"},{name:"Подготовиться ко сну",icon:"🌙"}]};
 const HABIT_RECOMMENDATIONS=[{name:"Питание",icon:"🥗"},{name:"Режим сна",icon:"🌙"},{name:"Физическая активность",icon:"💪"},{name:"Контроль контента",icon:"📵"},{name:"Без вредных привычек",icon:"🌱"}];
@@ -538,7 +540,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.49</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.50</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="plannerSettings")return renderPlannerSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
 function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -562,27 +564,26 @@ function challengePauseDays(ch,start,endExclusive){
 }
 function moveChallengeTimeline(ch,newStartDate){
  const oldStart=ch.startDate;if(oldStart===newStartDate)return;
- const delta=Math.round((fromKey(newStartDate)-fromKey(oldStart))/86400000),oldEnd=challengeEffectiveEndDate(ch);
- const shiftedRecords={};
- for(const [date,entry] of Object.entries(challengeRecords(ch)))shiftedRecords[shift(date,delta)]=entry;
- const shiftedPauses=(ch.pausePeriods||[]).map(period=>({startDate:shift(period.startDate,delta),endDate:period.endDate?shift(period.endDate,delta):null}));
- const shiftedHistory=normaliseScheduleHistory(ch.scheduleHistory,oldStart,ch.schedule).map(item=>({fromDate:shift(item.fromDate,delta),schedule:item.schedule}));
+ const oldEnd=challengeEffectiveEndDate(ch);
+ const shifted=shiftChallengeTimelineData({
+  oldStart,newStart:newStartDate,oldEnd,
+  records:challengeRecords(ch),pausePeriods:ch.pausePeriods||[],
+  scheduleHistory:normaliseScheduleHistory(ch.scheduleHistory,oldStart,ch.schedule),
+  completedAt:ch.completedAt,habitEntries:db.habitEntries||{},habitId:ch.linkedHabitId||null
+ });
  if(ch.linkedHabitId){
-  const habitId=ch.linkedHabitId,entries=db.habitEntries||{},moves=[];
-  for(const [date,dayEntries] of Object.entries(entries))if(date>=oldStart&&date<=oldEnd&&dayEntries?.[habitId])moves.push({from:date,to:shift(date,delta),entry:JSON.parse(JSON.stringify(dayEntries[habitId]))});
-  const sourceDates=new Set(moves.map(move=>move.from));
-  for(const move of moves){const destination=entries[move.to]?.[habitId];if(destination&&!sourceDates.has(move.to))throw new Error("На новой дате "+move.to+" уже есть запись связанной привычки. Перенос отменён, чтобы не потерять историю.");}
-  for(const move of moves){
-   if(entries[move.from]){delete entries[move.from][habitId];if(!Object.keys(entries[move.from]).length)delete entries[move.from]}
-   if(!isRecord(entries[move.to]))entries[move.to]={};
-   entries[move.to][habitId]=move.entry;
-   const sourceDay=db.days?.[move.from],targetDay=db.days?.[move.to];
-   if(sourceDay?.habitChecks)delete sourceDay.habitChecks[habitId];
-   if(targetDay){if(!isRecord(targetDay.habitChecks))targetDay.habitChecks={};if(move.entry.status==="done")targetDay.habitChecks[habitId]=true;else delete targetDay.habitChecks[habitId]}
+  // Clear all source mirrors before writing destinations so overlapping date ranges stay intact.
+  for(const move of shifted.habitMoves){const sourceDay=db.days?.[move.from];if(sourceDay?.habitChecks)delete sourceDay.habitChecks[ch.linkedHabitId]}
+  for(const move of shifted.habitMoves){
+   const targetDay=db.days?.[move.to];if(!targetDay)continue;
+   if(!isRecord(targetDay.habitChecks))targetDay.habitChecks={};
+   if(move.entry.status==="done")targetDay.habitChecks[ch.linkedHabitId]=true;
+   else delete targetDay.habitChecks[ch.linkedHabitId];
   }
+  db.habitEntries=shifted.habitEntries;
  }
- ch.startDate=newStartDate;ch.records=shiftedRecords;ch.pausePeriods=shiftedPauses;ch.scheduleHistory=shiftedHistory;
- if(ch.completedAt){const completed=String(ch.completedAt).slice(0,10);if(isValidDateKey(completed))ch.completedAt=shift(completed,delta)+String(ch.completedAt).slice(10)}
+ ch.startDate=newStartDate;ch.records=shifted.records;ch.pausePeriods=shifted.pausePeriods;
+ ch.scheduleHistory=shifted.scheduleHistory;ch.completedAt=shifted.completedAt;
 }
 function challengeEffectiveEndDate(ch){
  const base=shift(ch.startDate,(Number(ch.durationDays)||30)-1);
@@ -682,10 +683,40 @@ function openChallengeDemoPreview(){
  el.querySelector("[data-demo-close]").onclick=()=>el.remove();
 }
 
+function challengeCanQuickMark(ch,date=today()){
+ if(!ch||["archived","completed","paused"].includes(ch.status)||date>today())return false;
+ return challengeInRange(ch,date);
+}
+function challengeQuickActionMarkup(ch,date=today(),compact=false){
+ if(!challengeCanQuickMark(ch,date))return"";
+ const entry=getChallengeEntry(ch,date),done=entry.status==="done";
+ return '<button type="button" class="challenge-quick-mark '+(done?"is-done":"")+(compact?" is-compact":"")+'" data-challenge-quick="'+esc(ch.id)+'" data-challenge-quick-date="'+esc(date)+'" aria-label="'+(done?"Отменить отметку: ":"Отметить выполненным: ")+esc(ch.name)+'" aria-pressed="'+String(done)+'"><span aria-hidden="true">'+(done?"✓":"○")+'</span><small>'+(done?"Готово":"Отметить")+'</small></button>';
+}
+function dailyChallengeActionsMarkup(date){
+ if(date>today())return"";
+ const list=(db.challenges||[]).filter(ch=>challengeCanQuickMark(ch,date));
+ if(!list.length)return"";
+ const heading=date===today()?"Челленджи сегодня":"Челленджи · "+fmt(date,{day:"numeric",month:"long"});
+ return '<section class="panel challenge-quick-panel"><div class="challenge-quick-heading"><div><h2>'+heading+'</h2><p>Быстрая отметка без открытия календаря.</p></div><span>'+list.filter(ch=>getChallengeEntry(ch,date).status==="done").length+'/'+list.length+'</span></div><div class="challenge-quick-list">'+list.map(ch=>{
+  const linked=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+  return '<div class="challenge-quick-row"><span class="challenge-quick-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-quick-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(linked?"Общий учёт с привычкой":habitScheduleText(ch.schedule))+'</small></span>'+challengeQuickActionMarkup(ch,date)+'</div>';
+ }).join("")+'</div></section>';
+}
+function bindChallengeQuickActions(){
+ app.querySelectorAll("[data-challenge-quick]").forEach(button=>button.onclick=async event=>{
+  event.preventDefault();event.stopPropagation();if(button.disabled)return;
+  const ch=db.challenges?.find(item=>item.id===button.dataset.challengeQuick),date=button.dataset.challengeQuickDate||today();
+  if(!challengeCanQuickMark(ch,date))return;
+  const current=getChallengeEntry(ch,date),next=current.status==="done"?"pending":"done";
+  button.disabled=true;
+  const saved=await persistChallengeEntry(ch,date,next,current.note||"");
+  if(saved)render();else button.disabled=false;
+ });
+}
 function challengeCard(ch){
  const stats=challengeStats(ch),end=challengeEffectiveEndDate(ch),state=challengeStateLabel(ch),progress=stats.percentage===null?0:stats.percentage,ratio=stats.total?stats.done+" из "+stats.total:"Пока нет отметок";
- const schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate);
- return '<article class="challenge-card" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><button class="challenge-card-main" data-challenge-open="'+esc(ch.id)+'"><span class="challenge-card-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-card-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(state)+' · '+esc(habitScheduleText(schedule))+'</small><small>'+fmt(ch.startDate,{day:"numeric",month:"short"})+' — '+fmt(end,{day:"numeric",month:"short",year:"numeric"})+'</small></span><span class="challenge-card-progress"><strong>'+(stats.percentage===null?"—":stats.percentage+"%")+'</strong><small>'+esc(ratio)+'</small></span></button><div class="challenge-card-track"><i style="width:'+progress+'%"></i></div><div class="challenge-card-footer"><span>'+stats.pending+' осталось</span><div class="challenge-card-actions"><button type="button" class="mini" data-challenge-menu="'+esc(ch.id)+'" aria-label="Действия с челленджем">⋯</button></div></div></article>';
+ const schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate),quick=challengeQuickActionMarkup(ch,today(),true);
+ return '<article class="challenge-card" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><button class="challenge-card-main" data-challenge-open="'+esc(ch.id)+'"><span class="challenge-card-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-card-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(state)+' · '+esc(habitScheduleText(schedule))+'</small><small>'+fmt(ch.startDate,{day:"numeric",month:"short"})+' — '+fmt(end,{day:"numeric",month:"short",year:"numeric"})+'</small></span><span class="challenge-card-progress"><strong>'+(stats.percentage===null?"—":stats.percentage+"%")+'</strong><small>'+esc(ratio)+'</small></span></button><div class="challenge-card-track"><i style="width:'+progress+'%"></i></div><div class="challenge-card-footer"><span>'+stats.pending+' осталось</span><div class="challenge-card-actions">'+quick+'<button type="button" class="mini" data-challenge-menu="'+esc(ch.id)+'" aria-label="Действия с челленджем">⋯</button></div></div></article>';
 }
 function renderChallenge(){
  ensureChallengeList();
@@ -700,6 +731,7 @@ function renderChallenge(){
  (showDemo?challengeDemoCard():active.length?'<section class="challenge-list-section"><div class="challenge-section-heading"><div><span class="challenge-section-kicker">ТВОИ ЦЕЛИ</span><h2>Активные челленджи</h2></div><span class="challenge-section-count">'+active.length+'</span></div>'+content(active)+'</section>':!hasReal?emptyState:'<section class="challenge-empty-state compact"><span class="challenge-empty-icon">✦</span><h2>Время для новой цели</h2><p>Создай следующий челлендж и продолжай свой путь.</p><button class="primary" id="challenge-create-empty">＋ Создать челлендж</button></section>')+
  (completed.length?'<section class="challenge-list-section"><div class="challenge-section-heading"><div><span class="challenge-section-kicker">РЕЗУЛЬТАТЫ</span><h2>Завершённые</h2></div><span class="challenge-section-count">'+completed.length+'</span></div>'+content(completed)+'</section>':'')+
  (archived.length?'<section class="challenge-list-section"><details class="challenge-archive"><summary><span>Архив</span><span class="challenge-section-count">'+archived.length+'</span></summary>'+content(archived)+'</details></section>':'')+nav()+'</main>';
+ bindChallengeQuickActions();
  app.querySelector("#challenge-create").onclick=()=>openChallengeEditor(null);
  app.querySelector("#challenge-create-empty")?.addEventListener("click",()=>openChallengeEditor(null));
  app.querySelector("[data-challenge-demo-open]")?.addEventListener("click",openChallengeDemoPreview);
@@ -721,11 +753,12 @@ function openChallengeEditor(id,seed={}){
  const existing=id?db.challenges.find(item=>item.id===id):null;
  if(id&&!existing)return;
  const ch=existing?JSON.parse(JSON.stringify(existing)):null,initial=isRecord(seed)?seed:{};
- const schedule=normaliseSchedule(ch?.schedule||initial.schedule),availableHabits=(db.habits||[]).filter(h=>(h.active!==false&&h.status!=="archived")||h.id===ch?.linkedHabitId);
+ const linkedHabitAtOpen=ch?.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const editorStartDate=ch?.startDate||initial.startDate||today();
+ const schedule=normaliseSchedule(linkedHabitAtOpen?habitScheduleForDate(linkedHabitAtOpen,editorStartDate):ch?.schedule||initial.schedule),availableHabits=(db.habits||[]).filter(h=>(h.active!==false&&h.status!=="archived")||h.id===ch?.linkedHabitId);
  const weekdayNames=[{id:1,name:"Пн"},{id:2,name:"Вт"},{id:3,name:"Ср"},{id:4,name:"Чт"},{id:5,name:"Пт"},{id:6,name:"Сб"},{id:7,name:"Вс"}];
  const weekdayMarkup=weekdayNames.map(day=>'<label class="weekday-option"><input type="checkbox" data-challenge-weekday value="'+day.id+'" '+(schedule.weekdays.includes(day.id)?"checked":"")+'><span>'+day.name+'</span></label>').join("");
- const habitOptions=availableHabits.map(habit=>'<option value="'+esc(habit.id)+'" '+((ch?.linkedHabitId||initial.linkedHabitId)===habit.id?"selected":"")+'>'+esc(habit.icon+" "+habit.name)+'</option>').join("");
- const linkDisabled=!!ch,linkedHabit=ch?.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const habitOptions=availableHabits.map(habit=>'<option value="'+esc(habit.id)+'" '+((ch?.linkedHabitId||initial.linkedHabitId)===habit.id?"selected":"")+'>'+"Общий учёт · "+esc(habit.icon+" "+habit.name)+'</option>').join("");
  const icons=["🎯","💪","🏃","🏋️","🚴","🧘","📚","📖","✍️","🧠","📵","🌙","🥗","🤲","💧","🛌","💻","☀️","⭐","✨","🎨","🧭","🧹","🌱"];
  const presets=[
   {id:"workouts",name:"Тренировки",icon:"💪",description:"Три тренировки в неделю. Главное — регулярность и постепенный прогресс.",type:"weekly",times:3,duration:90},
@@ -749,14 +782,16 @@ function openChallengeEditor(id,seed={}){
  '<div class="challenge-editor-grid"><div class="challenge-editor-block"><label for="challenge-duration">Продолжительность</label><div class="challenge-duration-field"><input id="challenge-duration" type="number" min="1" max="3650" step="1" value="'+durationValue+'"><span>дней</span></div><div class="challenge-duration-presets">'+durationPresets+'</div></div><div class="challenge-editor-block"><label for="challenge-start">Дата начала</label><input id="challenge-start" type="date" value="'+esc(startValue)+'"></div></div>'+
  '<div class="challenge-editor-block"><label>Частота выполнения</label><select id="challenge-schedule-type" class="visually-hidden" aria-hidden="true"><option value="daily" '+(schedule.type==="daily"?"selected":"")+'>Каждый день</option><option value="weekdays" '+(schedule.type==="weekdays"?"selected":"")+'>Выбранные дни недели</option><option value="weekly" '+(schedule.type==="weekly"?"selected":"")+'>Несколько раз в неделю</option></select><div class="challenge-frequency-options" role="group" aria-label="Частота">'+[{value:"daily",label:"Каждый день"},{value:"weekdays",label:"По дням"},{value:"weekly",label:"Раз в неделю"}].map(item=>'<button type="button" class="challenge-frequency-option '+(schedule.type===item.value?"is-selected":"")+'" data-schedule-pick="'+item.value+'" aria-pressed="'+(schedule.type===item.value)+'">'+item.label+'</button>').join("")+'</div><div id="challenge-schedule-fields" '+(ch?.linkedHabitId?"hidden":"")+'><div class="challenge-weekdays-wrap" id="challenge-weekdays-field" '+(schedule.type==="weekdays"?"":"hidden")+'><label>Выбери дни недели</label><div class="weekday-options">'+weekdayMarkup+'</div></div><div class="challenge-weekly-target" id="challenge-times-field" '+(schedule.type==="weekly"?"":"hidden")+'><label for="challenge-times">Цель в неделю</label><div><input id="challenge-times" type="number" min="1" max="7" step="1" value="'+(schedule.timesPerWeek||3)+'"><span>раза</span></div></div></div></div>'+
  '<div class="challenge-editor-block"><label>Цветовая тема</label><div class="challenge-color-options" role="group" aria-label="Цветовая тема">'+colorMarkup+'</div><p class="challenge-color-hint">Цвет выделяет карточку, прогресс и выполненные дни календаря. Статусы ошибок остаются красными.</p><select id="challenge-color" class="visually-hidden" aria-hidden="true">'+colors.map(([value,label])=>'<option value="'+value+'" '+(value===selectedColor?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
- '<div class="challenge-advanced challenge-link-settings"><div class="challenge-link-heading"><strong>Связь с привычкой</strong><small>Необязательно</small></div><label for="challenge-link">Как вести отметки?</label><select id="challenge-link"><option value="">Самостоятельный челлендж</option>'+habitOptions+'</select><p class="subtle" id="challenge-link-help">'+(ch?.linkedHabitId?'Отметки общие с выбранной привычкой.':'По умолчанию челлендж ведётся отдельно. При выборе привычки отметки и история станут общими.')+'</p></div>'+
+ '<div class="challenge-advanced challenge-link-settings"><div class="challenge-link-heading"><strong>Где учитывать выполнение?</strong><small>Необязательно</small></div><label for="challenge-link">Режим учёта</label><select id="challenge-link"><option value="">Отдельный учёт — только в челлендже</option>'+habitOptions+'</select><p class="subtle" id="challenge-link-help">'+(ch?.linkedHabitId?'Отметки из челленджа и привычки «'+esc(linkedHabitAtOpen?.name||"выбранной привычки")+'» общие. Расписание берётся из привычки.':'Челлендж хранит свои отметки, календарь и расписание. Привычки остаются независимыми.')+'</p></div>'+
  '<p class="form-error" id="challenge-editor-error" role="alert" hidden></p><button class="primary challenge-editor-save" id="challenge-editor-save">'+(ch?"Сохранить изменения":"Создать челлендж")+'</button><button class="secondary" data-challenge-editor-close>Отмена</button>';
  const el=modal(html),type=el.querySelector("#challenge-schedule-type"),scheduleFields=el.querySelector("#challenge-schedule-fields"),weekdaysField=el.querySelector("#challenge-weekdays-field"),timesField=el.querySelector("#challenge-times-field"),link=el.querySelector("#challenge-link"),error=el.querySelector("#challenge-editor-error"),saveButton=el.querySelector("#challenge-editor-save"),iconInput=el.querySelector("#challenge-icon"),colorInput=el.querySelector("#challenge-color"),durationInput=el.querySelector("#challenge-duration");
  const syncSchedule=()=>{
   if(!type)return;
   weekdaysField.hidden=type.value!=="weekdays";timesField.hidden=type.value!=="weekly";
   el.querySelectorAll("[data-schedule-pick]").forEach(button=>{const selected=button.dataset.schedulePick===type.value;button.classList.toggle("is-selected",selected);button.setAttribute("aria-pressed",String(selected))});
-  const label=el.querySelector("#challenge-preview-frequency");if(label)label.textContent=habitScheduleText(normaliseSchedule({type:type.value,weekdays:Array.from(el.querySelectorAll("[data-challenge-weekday]:checked")).map(input=>Number(input.value)),timesPerWeek:Number(el.querySelector("#challenge-times")?.value||3)}));
+  const label=el.querySelector("#challenge-preview-frequency"),selectedHabit=link.value?habitProfile(link.value):null;
+  const previewSchedule=selectedHabit?habitScheduleForDate(selectedHabit,el.querySelector("#challenge-start").value):normaliseSchedule({type:type.value,weekdays:Array.from(el.querySelectorAll("[data-challenge-weekday]:checked")).map(input=>Number(input.value)),timesPerWeek:Number(el.querySelector("#challenge-times")?.value||3)});
+  if(label)label.textContent=habitScheduleText(previewSchedule);
  };
  const syncPreview=()=>{
   const name=el.querySelector("#challenge-name").value.trim(),description=el.querySelector("#challenge-description").value.trim(),icon=iconInput.value||"🎯",color=colorInput.value;
@@ -766,7 +801,14 @@ function openChallengeEditor(id,seed={}){
   el.querySelector("#challenge-preview-duration").textContent=(durationInput.value||"30")+" дней";
   el.querySelector("#challenge-editor-preview").style.setProperty("--challenge-accent",challengeColorValue(color));
  };
- type?.addEventListener("change",syncSchedule);link.onchange=()=>{scheduleFields.hidden=!!link.value;const help=el.querySelector("#challenge-link-help");if(help)help.textContent=link.value?"Отметки челленджа будут общими с выбранной привычкой. Уже существующие отметки будут сохранены.":"Челлендж будет самостоятельным. Отметки привычки останутся в её истории.";};
+ type?.addEventListener("change",syncSchedule);link.onchange=()=>{
+  scheduleFields.hidden=!!link.value;
+  const selectedHabit=link.value?habitProfile(link.value):null,help=el.querySelector("#challenge-link-help");
+  if(help)help.textContent=selectedHabit
+   ?"Отметки из челленджа и привычки «"+selectedHabit.name+"» будут общими. Расписание берётся из привычки."
+   :"У челленджа будут собственные отметки, календарь и расписание. Привычки не изменяются.";
+  syncSchedule();
+ };
  el.querySelector("#challenge-icon-open").onclick=()=>{const grid=el.querySelector("#challenge-icon-grid");grid.hidden=!grid.hidden};
  el.querySelectorAll("[data-challenge-icon]").forEach(button=>button.onclick=()=>{
   iconInput.value=button.dataset.challengeIcon;el.querySelectorAll("[data-challenge-icon]").forEach(item=>item.classList.toggle("is-selected",item===button));el.querySelector("#challenge-icon-grid").hidden=true;syncPreview();
@@ -779,7 +821,7 @@ function openChallengeEditor(id,seed={}){
  el.querySelectorAll("[data-challenge-preset]").forEach(button=>button.onclick=()=>{
   const preset=presets.find(item=>item.id===button.dataset.challengePreset);if(!preset)return;
   el.querySelector("#challenge-name").value=preset.name;iconInput.value=preset.icon;el.querySelector("#challenge-description").value=preset.description;durationInput.value=String(preset.duration||30);
-  link.value="";scheduleFields.hidden=false;type.value=preset.type;
+  link.value="";link.dispatchEvent(new Event("change"));scheduleFields.hidden=false;type.value=preset.type;
   el.querySelectorAll("[data-challenge-weekday]").forEach(input=>input.checked=false);
   el.querySelector("#challenge-times").value=String(preset.times||3);
   el.querySelectorAll("[data-challenge-icon]").forEach(item=>item.classList.toggle("is-selected",item.dataset.challengeIcon===preset.icon));
@@ -788,6 +830,7 @@ function openChallengeEditor(id,seed={}){
   syncSchedule();syncPreview();button.closest("details").open=false;
  });
  ["#challenge-name","#challenge-description","#challenge-duration"].forEach(selector=>el.querySelector(selector).addEventListener("input",syncPreview));
+ el.querySelector("#challenge-start").addEventListener("change",()=>{syncSchedule();syncPreview()});
  el.querySelectorAll("[data-challenge-weekday]").forEach(input=>input.addEventListener("change",syncSchedule));
  el.querySelector("#challenge-times")?.addEventListener("input",syncSchedule);
  el.querySelector("[data-challenge-editor-close]").onclick=()=>el.remove();
@@ -814,28 +857,62 @@ function openChallengeEditor(id,seed={}){
   if(ch){
    const index=db.challenges.findIndex(item=>item.id===ch.id),current=db.challenges[index];
    if(!current){error.textContent="Челлендж больше не найден.";error.hidden=false;return}
-   const oldSchedule=scheduleForEntity(current,today()),scheduleChanged=!linkedHabitId&&JSON.stringify(oldSchedule)!==JSON.stringify(nextSchedule),startChanged=startDate!==current.startDate,linkChanged=linkedHabitId!==(current.linkedHabitId||null);
-   if(linkChanged){
+   const oldSchedule=scheduleForEntity(current,today()),oldStart=current.startDate,oldLinkedHabitId=current.linkedHabitId||null,oldEnd=challengeEffectiveEndDate(current),scheduleChanged=!linkedHabitId&&JSON.stringify(oldSchedule)!==JSON.stringify(nextSchedule),startChanged=startDate!==oldStart,linkChanged=linkedHabitId!==oldLinkedHabitId;
+   if(linkChanged&&startChanged){
     const records={...challengeRecords(current)};
-    if(current.linkedHabitId){
-     const oldEnd=challengeEffectiveEndDate(current);
-     for(let date=current.startDate;date<=oldEnd;date=shift(date,1)){const entry=getHabitEntry(date,current.linkedHabitId);if(entry.status!=="pending")records[date]={status:entry.status,note:entry.note||"",updatedAt:entry.updatedAt||timestamp}}
-    }
-    if(linkedHabitId){
-     const targetHabit=habitProfile(linkedHabitId);
-     if(targetHabit&&startDate<targetHabit.startDate){error.textContent="Дата начала челленджа не может быть раньше начала выбранной привычки.";error.hidden=false;return}
-     const conflicts=[];
-     for(const [date,entry] of Object.entries(records))if(entry?.status&&entry.status!=="pending"){
-      const existingEntry=getHabitEntry(date,linkedHabitId);
-      if(existingEntry.status!=="pending"&&(existingEntry.status!==entry.status||String(existingEntry.note||"")!==String(entry.note||"")))conflicts.push(date);
+    if(oldLinkedHabitId){
+     for(let date=oldStart;date<=oldEnd;date=shift(date,1)){
+      const entry=getHabitEntry(date,oldLinkedHabitId);
+      if(entry.status!=="pending"||String(entry.note||"").trim())records[date]={status:entry.status||"pending",note:entry.note||"",updatedAt:entry.updatedAt||timestamp};
      }
-     if(conflicts.length){error.textContent="У выбранной привычки уже есть другие отметки ("+conflicts.slice(0,3).join(", ")+"). Сначала разреши эти совпадения.";error.hidden=false;return}
-     for(const [date,entry] of Object.entries(records))if(entry?.status&&entry.status!=="pending")setHabitEntry(date,linkedHabitId,entry.status,entry.note||"");
     }
-    current.records=records;
+    // Move the challenge's own timeline first, without mutating either habit journal.
+    const shifted=shiftChallengeTimelineData({
+     oldStart,newStart:startDate,oldEnd,records,pausePeriods:current.pausePeriods||[],
+     scheduleHistory:normaliseScheduleHistory(current.scheduleHistory,oldStart,current.schedule),
+     completedAt:current.completedAt,habitEntries:{},habitId:null
+    });
+    if(linkedHabitId){
+     const conflicts=[];
+     for(const [date,entry] of Object.entries(shifted.records)){
+      if(!entry?.status||entry.status==="pending"&&!String(entry.note||"").trim())continue;
+      const existing=getHabitEntry(date,linkedHabitId),hasExisting=existing.status!=="pending"||String(existing.note||"").trim();
+      if(hasExisting&&(existing.status!==entry.status||String(existing.note||"")!==String(entry.note||"")))conflicts.push(date);
+     }
+     if(conflicts.length){error.textContent="На выбранных датах новой привычки уже есть другие отметки ("+conflicts.slice(0,3).join(", ")+"). Сначала разреши эти совпадения.";error.hidden=false;return}
+     for(const [date,entry] of Object.entries(shifted.records)){
+      if(entry?.status&& (entry.status!=="pending"||String(entry.note||"").trim()))setHabitEntry(date,linkedHabitId,entry.status,entry.note||"");
+     }
+    }
+    current.records=shifted.records;current.pausePeriods=shifted.pausePeriods;
+    current.scheduleHistory=shifted.scheduleHistory;current.completedAt=shifted.completedAt;
+    current.startDate=startDate;current.linkedHabitId=linkedHabitId;
+   }else{
+    if(linkChanged){
+     const records={...challengeRecords(current)};
+     if(oldLinkedHabitId){
+      for(let date=oldStart;date<=oldEnd;date=shift(date,1)){
+       const entry=getHabitEntry(date,oldLinkedHabitId);
+       if(entry.status!=="pending"||String(entry.note||"").trim())records[date]={status:entry.status||"pending",note:entry.note||"",updatedAt:entry.updatedAt||timestamp};
+      }
+     }
+     if(linkedHabitId){
+      const conflicts=[];
+      for(const [date,entry] of Object.entries(records)){
+       if(!entry?.status||(entry.status==="pending"&&!String(entry.note||"").trim()))continue;
+       const existing=getHabitEntry(date,linkedHabitId),hasExisting=existing.status!=="pending"||String(existing.note||"").trim();
+       if(hasExisting&&(existing.status!==entry.status||String(existing.note||"")!==String(entry.note||"")))conflicts.push(date);
+      }
+      if(conflicts.length){error.textContent="У выбранной привычки уже есть другие отметки ("+conflicts.slice(0,3).join(", ")+"). Сначала разреши эти совпадения.";error.hidden=false;return}
+      for(const [date,entry] of Object.entries(records)){
+       if(entry?.status&&(entry.status!=="pending"||String(entry.note||"").trim()))setHabitEntry(date,linkedHabitId,entry.status,entry.note||"");
+      }
+     }
+     current.records=records;
+    }
+    current.linkedHabitId=linkedHabitId;
+    if(startChanged){try{moveChallengeTimeline(current,startDate)}catch(moveError){db.challenges=snapshot;db.habitEntries=habitEntriesSnapshot;for(const [date,checks] of Object.entries(dayChecksSnapshot)){const day=db.days?.[date];if(!day)continue;if(checks===null)delete day.habitChecks;else day.habitChecks=checks}error.textContent=moveError.message||"Не удалось перенести отметки. Изменения не сохранены.";error.hidden=false;return}}
    }
-   current.linkedHabitId=linkedHabitId;
-   if(startChanged){try{moveChallengeTimeline(current,startDate)}catch(moveError){db.challenges=snapshot;db.habitEntries=habitEntriesSnapshot;for(const [date,checks] of Object.entries(dayChecksSnapshot)){const day=db.days?.[date];if(!day)continue;if(checks===null)delete day.habitChecks;else day.habitChecks=checks}error.textContent=moveError.message||"Не удалось перенести отметки. Изменения не сохранены.";error.hidden=false;return}}
    let history=normaliseScheduleHistory(current.scheduleHistory,current.startDate,current.schedule);
    if(scheduleChanged)history=updateScheduleHistory({...current,startDate},nextSchedule,nextScheduleEffectiveDate(oldSchedule,nextSchedule));
    Object.assign(current,{name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:history,linkedHabitId,updatedAt:timestamp});
@@ -957,8 +1034,9 @@ function renderChallengeDetail(ch){
 function renderDay(){const d=getDay(selectedDate),p=progress(d),isFuture=selectedDate>today();let body="";
 if(!d){body='<section class="panel empty-day"><div class="empty-icon">◷</div><h2>Записи за этот день пока нет</h2><p class="subtle">Пустые дни не считаются выполненными и не заполняются автоматически.</p><button class="primary" data-create-day '+(isFuture?"disabled":"")+'>Создать запись за день</button></section>'}
 else{const dayTaskStats=taskStats((d.sections||[]).flatMap(section=>section.tasks||[])),progressTitle=dayTaskStats.total?dayTaskStats.done+" из "+dayTaskStats.total+" задач выполнено":dayTaskStats.hasTasks?"Нет задач для оценки":"План пока пустой",progressHint=dayTaskStats.total?"Важность задач учитывается в процентах":dayTaskStats.hasTasks?"Все добавленные задачи отмечены как неактуальные":"Добавь задачи в разделы, чтобы начать отслеживание";body='<section class="progress day-progress"><div class="progress-row"><div class="progress-copy"><span class="subtle">Выполнение дня</span><div class="progress-detail">'+progressTitle+'</div></div><strong class="percent">'+(p===null?"—":p+"%")+'</strong></div><div class="track"><div class="fill" style="width:'+(p||0)+'%"></div></div><div class="progress-actions"><span class="progress-note">'+progressHint+'</span><button class="day-finish-action" data-finish-day>'+(d.completedAt?'Итог дня':'Завершить день')+'</button></div></section><div id="sections">'+(d.sections||[]).map(s=>{const stats=taskStats(s.tasks),subtitle=stats.total?stats.done+" из "+stats.total+" выполнено":stats.hasTasks?"Все задачи не актуальны":"Пока нет задач",count=stats.total?stats.done+"/"+stats.total:"";return '<section class="section"><button class="section-head" data-toggle="'+esc(s.id)+'" data-edit-section="'+esc(s.id)+'" aria-expanded="true" aria-controls="list-'+esc(s.id)+'"><span class="section-icon">'+esc(s.icon)+'</span><span class="section-heading"><strong>'+esc(s.name)+'</strong><small>'+subtitle+'</small></span>'+(count?'<span class="section-count">'+count+'</span>':'')+'<span class="chevron">⌄</span></button>'+(stats.percentage===null?'':'<div class="section-progress-track" aria-hidden="true"><div class="section-progress-fill" style="width:'+stats.percentage+'%"></div></div>')+'<div class="task-list" id="list-'+esc(s.id)+'">'+s.tasks.map(t=>'<div class="task '+(t.done?"done":t.status==="na"?"na":"")+'" role="button" tabindex="0" aria-label="'+(t.status==="na"?"Вернуть задачу в план: ":t.done?"Снять отметку: ":"Отметить задачу: ")+esc(t.name)+'" aria-pressed="'+(t.done?"true":"false")+'" aria-keyshortcuts="F2" aria-description="Enter или Пробел — отметить; F2 или удержание — редактировать." data-task-row="'+esc(s.id)+'|'+esc(t.id)+'" data-edit-task="'+esc(s.id)+'|'+esc(t.id)+'"><span class="check '+(t.done?"done":"")+'">'+(t.done?"✓":"")+'</span><span class="task-main">'+(t.icon?'<span class="task-icon">'+esc(t.icon)+'</span>':'')+'<span class="task-name">'+esc(t.name)+'</span>'+(t.time?'<small class="task-time">'+esc(t.time)+'</small>':'')+'</span></div>').join("")+(['morning','work','personal','activity','growth','evening'].includes(s.id)?'<button class="add" data-add="'+esc(s.id)+'">＋ Добавить задачу</button>':"")+'</div></section>'}).join("")+'</div><button class="secondary full" data-save-template>Сохранить этот день как шаблон</button>'+(db.habitsEnabled?'<section class="panel"><div class="panel-heading"><h2>Ключевые привычки</h2><button class="mini" data-add-day-habit>＋ Добавить</button></div>'+(d.habitDefinitions||[]).filter(h=>h.active!==false&&habitIsScheduled(h,selectedDate)).map(h=>{const entry=getHabitEntry(selectedDate,h.id),status=entry.status||"pending";return '<div class="habit" data-habit-row="'+esc(h.id)+'"><button type="button" class="habit-main" data-habit-toggle="'+esc(h.id)+'" aria-label="'+esc(h.name)+': '+habitStatusLabel(status)+'. Нажми, чтобы изменить отметку'+'" aria-pressed="'+(status==="done"?"true":"false")+'"><span class="habit-status-mark '+(status==="done"?"done":status==="missed"?"missed":status==="skipped"?"skipped":"pending")+'" aria-hidden="true">'+(status==="done"?"✓":status==="missed"?"×":status==="skipped"?"–":"")+'</span><span class="habit-icon">'+esc(h.icon||'•')+'</span><span class="habit-name">'+esc(h.name)+'</span><span class="habit-state-label">'+habitStatusLabel(status)+'</span></button><button type="button" class="habit-menu-btn" data-habit-menu="'+esc(h.id)+'" aria-label="Действия: '+esc(h.name)+'" title="Действия">⋯</button></div>'}).join("")+'</section>':'')+metricsPanelMarkup(d)+reflectionPanelMarkup(d)}
+if(d){body=body.replace('</section><div id="sections">','</section>'+dailyChallengeActionsMarkup(selectedDate)+'<div id="sections">')}else{body+=dailyChallengeActionsMarkup(selectedDate)}
 app.innerHTML='<main class="shell">'+header("Ежедневник")+'<div class="date-tools"><button class="icon-btn" data-prev aria-label="Предыдущий день">‹</button><button class="date-open" data-calendar>'+fmt(selectedDate,{day:"numeric",month:"long",year:"numeric"})+' <span>▦</span></button><button class="icon-btn" data-next aria-label="Следующий день" '+(selectedDate>=today()?"disabled":"")+'>›</button></div>'+body+nav()+'</main>';
-app.querySelector("[data-prev]").onclick=()=>{selectedDate=shift(selectedDate,-1);render()};app.querySelector("[data-next]").onclick=()=>{if(selectedDate<today()){selectedDate=shift(selectedDate,1);render()}};app.querySelector("[data-calendar]").onclick=()=>{calendarMonth=monthKey(selectedDate);screen="calendar";render()};app.querySelector("[data-create-day]")?.addEventListener("click",()=>{getDay(selectedDate,true);render()});
+bindChallengeQuickActions();app.querySelector("[data-prev]").onclick=()=>{selectedDate=shift(selectedDate,-1);render()};app.querySelector("[data-next]").onclick=()=>{if(selectedDate<today()){selectedDate=shift(selectedDate,1);render()}};app.querySelector("[data-calendar]").onclick=()=>{calendarMonth=monthKey(selectedDate);screen="calendar";render()};app.querySelector("[data-create-day]")?.addEventListener("click",()=>{getDay(selectedDate,true);render()});
 app.querySelectorAll("[data-task-row]").forEach(row=>{const toggle=()=>{const [sid,id]=row.dataset.taskRow.split("|"),t=getDay().sections.find(s=>s.id===sid)?.tasks.find(x=>x.id===id);if(!t)return;if(t.status==="na"){t.status="pending";t.done=false}else{t.done=!t.done;t.status=t.done?"done":"pending"}save();render()};row.onclick=toggle;row.onkeydown=e=>{if(e.key==="F2"){e.preventDefault();const [sid,id]=row.dataset.taskRow.split("|");editDayTask(sid,id);return}if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}}});
 app.querySelectorAll("[data-habit-toggle]").forEach(button=>button.onclick=async()=>{const id=button.dataset.habitToggle,current=getHabitEntry(selectedDate,id),next=current.status==="done"?"pending":"done";if(await persistHabitEntry(selectedDate,id,next,current.note||""))render()});app.querySelectorAll("[data-habit-menu]").forEach(button=>button.onclick=()=>{
  const id=button.dataset.habitMenu,habit=habitProfile(id)||(d.habitDefinitions||[]).find(item=>item.id===id);if(!habit)return;
@@ -1123,49 +1201,139 @@ function metricDefinitionMarkup(def,d){
  else if(def.type==="scale"){const value=String(d.metrics?.[def.id]??"");markup='<div class="field metric-card metric-scale-card" style="--metric-accent:'+metricColorValue(def.color)+'"><div class="metric-card-heading"><span class="metric-icon">'+esc(def.icon||"✦")+'</span><strong>'+esc(def.title)+'</strong></div><div class="metric-scale-reading"><strong data-metric-scale-value="'+esc(def.id)+'">'+(value?esc(value):"—")+'</strong><span>/ 10</span></div><input class="metric-scale-range" id="metric-'+esc(def.id)+'" type="range" min="1" max="10" step="1" data-metric-scale="'+esc(def.id)+'" data-metric="'+esc(def.id)+'" value="'+(value||"5")+'" aria-label="'+esc(def.title)+', оценка от 1 до 10"><div class="metric-scale-ends"><span>Очень низко</span><span>Отлично</span></div></div>'}
  else if(def.type==="checkbox")markup='<label class="metric-card metric-check-card" style="--metric-accent:'+metricColorValue(def.color)+'"><span class="metric-icon">'+esc(def.icon||"✦")+'</span><strong>'+esc(def.title)+'</strong><input type="checkbox" data-metric="'+esc(def.id)+'" '+(String(d.metrics?.[def.id]??"")==="1"?"checked":"")+'></label>';
  else markup=metricTextMarkup(def.title,def.id,"Записать…",d,def.icon,def.unit,def.color);
- const layout=def.type==="interval"||def.type==="prayers"?"expanded":(["compact","wide","expanded"].includes(def.layout)?def.layout:"compact");
- return '<div class="metric-layout metric-layout-'+layout+'" data-metric-id="'+esc(def.id)+'">'+markup+'</div>';
+ const layout=["compact","wide","expanded"].includes(def.layout)?def.layout:(def.type==="interval"||def.type==="prayers"?"expanded":def.type==="choice"||def.id==="energy"?"wide":"compact");
+ return '<div class="metric-layout metric-layout-'+layout+'" data-metric-id="'+esc(def.id)+'" data-metric-layout="'+layout+'">'+markup+'</div>';
+}
+let metricDragCleanup=null;
+function layoutMetricGrid(container){
+ if(!container)return;
+ const cards=[...container.children].filter(node=>node.matches(".metric-layout[data-metric-id],.metric-drag-placeholder[data-metric-id]"));
+ const placements=computeMetricGridPlacements(cards,2);
+ const byId=new Map(cards.map(node=>[node.dataset.metricId,node]));
+ for(const placement of placements){
+  const node=byId.get(placement.id);if(!node)continue;
+  node.style.gridColumn=placement.column+" / span "+placement.columnSpan;
+  node.style.gridRow=placement.row+" / span "+placement.rowSpan;
+ }
 }
 function bindMetricDrag(){
+ if(metricDragCleanup){metricDragCleanup();metricDragCleanup=null}
  const container=app.querySelector(".metrics-items");if(!container)return;
- let pending=null,dragging=null,timer=null;
- const clear=()=>{if(timer)clearTimeout(timer);timer=null;if(dragging){dragging.classList.remove("is-dragging");container.querySelectorAll(".is-drop-target").forEach(node=>node.classList.remove("is-drop-target"))}pending=null;dragging=null};
- container.onpointerdown=event=>{
-  if(event.button!==0&&event.pointerType==="mouse")return;
+ layoutMetricGrid(container);
+ let pending=null,drag=null,timer=null,animationFrame=0;
+ const clearTimer=()=>{if(timer)clearTimeout(timer);timer=null};
+ const preventTouchScroll=event=>{if(drag&&event.cancelable)event.preventDefault()};
+ const detachDragState=()=>{
+  if(animationFrame)cancelAnimationFrame(animationFrame);animationFrame=0;
+  document.removeEventListener("touchmove",preventTouchScroll,{passive:false});
+  document.body.classList.remove("metric-drag-active");
+ };
+ const resetFloating=()=>{
+  if(!drag)return;
+  drag.placeholder.replaceWith(drag.card);drag.floating.remove();
+  for(const node of drag.originalOrder)container.appendChild(node);
+  drag=null;detachDragState();layoutMetricGrid(container);
+ };
+ const moveFloating=(x,y)=>{
+  if(!drag)return;
+  drag.x=x;drag.y=y;
+  drag.floating.style.left=(x-drag.offsetX)+"px";
+  drag.floating.style.top=(y-drag.offsetY)+"px";
+ };
+ const placePlaceholder=(x,y)=>{
+  if(!drag)return;
+  const hit=document.elementFromPoint(x,y)?.closest(".metric-layout[data-metric-id],.metric-drag-placeholder[data-metric-id]");
+  if(!hit||!container.contains(hit)||hit===drag.placeholder)return;
+  const rect=hit.getBoundingClientRect();
+  const dx=Math.abs(x-(rect.left+rect.width/2))/Math.max(1,rect.width/2);
+  const dy=Math.abs(y-(rect.top+rect.height/2))/Math.max(1,rect.height/2);
+  const useHorizontal=rect.width<rect.height*1.35&&dx>dy;
+  const before=useHorizontal?x<rect.left+rect.width/2:y<rect.top+rect.height/2;
+  if(before){if(drag.placeholder.nextElementSibling!==hit)container.insertBefore(drag.placeholder,hit)}
+  else if(drag.placeholder!==hit.nextElementSibling)container.insertBefore(drag.placeholder,hit.nextElementSibling);
+  layoutMetricGrid(container);
+ };
+ const autoScroll=()=>{
+  if(!drag)return;
+  const edge=84,upper=drag.y<edge,lower=drag.y>window.innerHeight-edge;
+  if(upper)window.scrollBy(0,-Math.max(4,Math.ceil((edge-drag.y)/8)));
+  else if(lower)window.scrollBy(0,Math.max(4,Math.ceil((drag.y-(window.innerHeight-edge))/8)));
+  moveFloating(drag.x,drag.y);placePlaceholder(drag.x,drag.y);
+  animationFrame=requestAnimationFrame(autoScroll);
+ };
+ const startDrag=()=>{
+  if(!pending||!pending.card.isConnected)return;
+  const card=pending.card,rect=card.getBoundingClientRect(),originalOrder=[...container.children];
+  const placeholder=document.createElement("div");
+  placeholder.className="metric-layout metric-drag-placeholder metric-layout-"+card.dataset.metricLayout;
+  placeholder.dataset.metricId=card.dataset.metricId;placeholder.dataset.metricLayout=card.dataset.metricLayout;placeholder.setAttribute("aria-hidden","true");
+  placeholder.style.minHeight=rect.height+"px";
+  card.replaceWith(placeholder);
+  const floating=card.cloneNode(true);
+  floating.classList.add("metric-drag-floating");floating.setAttribute("aria-hidden","true");
+  floating.style.position="fixed";floating.style.left=rect.left+"px";floating.style.top=rect.top+"px";
+  floating.style.width=rect.width+"px";floating.style.height=rect.height+"px";floating.style.zIndex="10000";floating.style.pointerEvents="none";
+  floating.style.margin="0";floating.style.transform="scale(1.025)";
+  document.body.appendChild(floating);
+  drag={card,placeholder,floating,originalOrder,pointerId:pending.pointerId,
+   offsetX:pending.x-rect.left,offsetY:pending.y-rect.top,x:pending.x,y:pending.y,moved:false};
+  pending=null;clearTimer();document.body.classList.add("metric-drag-active");
+  document.addEventListener("touchmove",preventTouchScroll,{passive:false});
+  animationFrame=requestAnimationFrame(autoScroll);
+ };
+ const onPointerDown=event=>{
+  if(event.pointerType==="mouse"&&event.button!==0)return;
   const card=event.target.closest(".metric-layout[data-metric-id]");
   if(!card||!container.contains(card)||event.target.closest("input,select,textarea,button,label,[contenteditable=true]"))return;
-  clear();
-  pending={card,id:card.dataset.metricId,x:event.clientX,y:event.clientY,pointerId:event.pointerId};
-  timer=setTimeout(()=>{if(!pending)return;dragging=pending.card;dragging.classList.add("is-dragging");try{container.setPointerCapture(pending.pointerId)}catch{}},420);
+  clearTimer();pending={card,pointerId:event.pointerId,x:event.clientX,y:event.clientY};
+  timer=setTimeout(startDrag,430);
  };
- container.onpointermove=event=>{
+ const onPointerMove=event=>{
+  if(drag&&event.pointerId===drag.pointerId){
+   if(event.cancelable)event.preventDefault();
+   const moved=Math.abs(event.clientX-drag.x)+Math.abs(event.clientY-drag.y)>1;
+   drag.moved=drag.moved||moved;moveFloating(event.clientX,event.clientY);placePlaceholder(drag.x,drag.y);return;
+  }
   if(!pending||event.pointerId!==pending.pointerId)return;
-  if(!dragging){
-   if(Math.abs(event.clientX-pending.x)>9||Math.abs(event.clientY-pending.y)>9){clearTimeout(timer);timer=null;pending=null}
+  if(Math.hypot(event.clientX-pending.x,event.clientY-pending.y)>10){clearTimer();pending=null}
+ };
+ const onPointerUp=async event=>{
+  if(drag&&event.pointerId===drag.pointerId){
+   const state=drag,orderBefore=state.originalOrder.map(node=>node.dataset?.metricId).filter(Boolean);
+   const orderAfter=[...container.querySelectorAll(":scope > .metric-layout[data-metric-id],:scope > .metric-drag-placeholder[data-metric-id]")].map(node=>node.dataset.metricId);
+   state.placeholder.replaceWith(state.card);state.floating.remove();state.card.classList.remove("is-dragging");
+   drag=null;detachDragState();layoutMetricGrid(container);
+   const previous=JSON.parse(JSON.stringify(db.metricDefinitions||[]));
+   if(!state.moved||orderBefore.join("|")===orderAfter.join("|"))return;
+   const byId=new Map(previous.filter(item=>item.visible!==false).map(item=>[item.id,item]));
+   const next=orderAfter.map(id=>byId.get(id)).filter(Boolean);
+   const hidden=previous.filter(item=>item.visible===false);
+   if(next.length!==previous.filter(item=>item.visible!==false).length){renderDay();return}
+   db.metricDefinitions=next.concat(hidden);
+   try{await save(true);renderDay()}
+   catch(error){db.metricDefinitions=previous;renderDay();alert("Не удалось сохранить порядок показателей. Прежний порядок восстановлен.");console.error(error)}
    return;
   }
-  event.preventDefault();
-  const target=document.elementFromPoint(event.clientX,event.clientY)?.closest(".metric-layout[data-metric-id]");
-  if(!target||target===dragging||!container.contains(target))return;
-  const rect=target.getBoundingClientRect(),before=event.clientY<rect.top+rect.height/2;
-  container.querySelectorAll(".is-drop-target").forEach(node=>node.classList.remove("is-drop-target"));
-  target.classList.add("is-drop-target");
-  if(before)container.insertBefore(dragging,target);else container.insertBefore(dragging,target.nextSibling);
+  if(pending&&event.pointerId===pending.pointerId){clearTimer();pending=null}
  };
- container.onpointerup=async event=>{
-  if(!pending||event.pointerId!==pending.pointerId)return;
-  const didDrag=!!dragging;
-  if(timer)clearTimeout(timer);timer=null;
-  if(!didDrag){pending=null;return}
-  const ordered=[...container.querySelectorAll(":scope > .metric-layout[data-metric-id]")].map(node=>node.dataset.metricId);
-  const previous=JSON.parse(JSON.stringify(db.metricDefinitions||[])),visible=previous.filter(item=>item.visible!==false),hidden=previous.filter(item=>item.visible===false),byId=new Map(visible.map(item=>[item.id,item]));
-  const next=ordered.map(id=>byId.get(id)).filter(Boolean).concat(hidden);
-  db.metricDefinitions=next;
-  clear();
-  try{await save(true);if(screen==="day")renderDay();else if(screen==="plannerSettings")renderPlannerSettings()}
-  catch(error){db.metricDefinitions=previous;if(screen==="day")renderDay();else if(screen==="plannerSettings")renderPlannerSettings();alert("Не удалось сохранить порядок показателей. Прежний порядок восстановлен.");console.error(error)}
+ const onPointerCancel=event=>{
+  if(drag&&event.pointerId===drag.pointerId){resetFloating();return}
+  if(pending&&event.pointerId===pending.pointerId){clearTimer();pending=null}
  };
- container.onpointercancel=clear;
+ const onWindowBlur=()=>{clearTimer();pending=null;if(drag)resetFloating()};
+ container.addEventListener("pointerdown",onPointerDown);
+ document.addEventListener("pointermove",onPointerMove,{passive:false});
+ document.addEventListener("pointerup",onPointerUp);
+ document.addEventListener("pointercancel",onPointerCancel);
+ window.addEventListener("blur",onWindowBlur);
+ metricDragCleanup=()=>{
+  clearTimer();pending=null;if(drag)resetFloating();
+  container.removeEventListener("pointerdown",onPointerDown);
+  document.removeEventListener("pointermove",onPointerMove,{passive:false});
+  document.removeEventListener("pointerup",onPointerUp);
+  document.removeEventListener("pointercancel",onPointerCancel);
+  window.removeEventListener("blur",onWindowBlur);
+ };
 }
 function metricFilledCount(day){const defs=(db.metricDefinitions||[]).filter(item=>item.visible!==false);return defs.filter(def=>(def.id==="workout"&&!((def.options||[]).includes(String(day.metrics?.[def.id]??"")))?false:String(day.metrics?.[def.id]??"").trim()!=="")||(def.type==="reading"&&String(day.metrics?.[def.id+"Minutes"]??"").trim()!=="")||(def.type==="prayers"&&Object.values(day.prayerChecks||{}).some(value=>value===true))).length}
 function metricGlanceValue(id,day){const value=String(day.metrics?.[id]??"");if(id==="sleep"){const sleep=parseSleepMetric(value);return sleep.start&&sleep.end?sleepDurationText(sleep.start,sleep.end).replace(" сна",""):value||"—"}if(!value)return"—";if(id==="protein")return value+" г";if(id==="calories")return value+" ккал";if(id==="steps")return Number(value).toLocaleString("ru-RU");return value}
@@ -1499,7 +1667,7 @@ function openMetricEditor(id=null){
  const colors=[["turquoise","Бирюзовый"],["blue","Голубой"],["violet","Фиолетовый"],["amber","Янтарный"],["coral","Коралловый"],["green","Зелёный"]];
  const colorMarkup=colors.map(([value,label])=>'<button type="button" class="metric-color-option '+(item.color===value?'is-selected':'')+'" data-metric-color="'+value+'" aria-label="'+label+'" aria-pressed="'+(item.color===value)+'"><span style="background:'+metricColorValue(value)+'"></span></button>').join("");
  const iconMarkup=METRIC_EDITOR_ICONS.map(value=>'<button type="button" class="metric-icon-option '+(item.icon===value?'is-selected':'')+'" data-metric-editor-icon="'+value+'" aria-label="Значок '+value+'">'+value+'</button>').join("");
- const el=modal('<div class="metric-editor-heading"><span class="metric-editor-kicker">МОЙ ЕЖЕДНЕВНИК</span><h2>'+(current?"Настроить показатель":"Новый показатель")+'</h2></div><div class="field"><label for="metric-editor-title">Название</label><input id="metric-editor-title" maxlength="70" value="'+esc(item.title)+'" placeholder="Например, Вакуум"></div><div class="metric-editor-identity"><div><span class="metric-editor-label">Значок</span><button type="button" class="metric-icon-current" id="metric-editor-icon-open" aria-expanded="false"><span id="metric-editor-icon-current">'+esc(item.icon)+'</span><small>Выбрать</small></button></div><div><span class="metric-editor-label">Цвет</span><div class="metric-color-options">'+colorMarkup+'</div></div></div><input id="metric-editor-icon" type="hidden" value="'+esc(item.icon)+'"><input id="metric-editor-color" type="hidden" value="'+esc(item.color)+'"><div class="metric-icon-picker" id="metric-editor-icon-picker" hidden>'+iconMarkup+'</div><div class="field"><label for="metric-editor-type">Тип значения</label><select id="metric-editor-type">'+types.map(([value,label])=>'<option value="'+value+'" '+(item.type===value?'selected':'')+'>'+label+'</option>').join('')+'</select></div><div class="field"><label for="metric-editor-layout">Формат карточки</label><select id="metric-editor-layout"><option value="compact" '+(item.layout==="compact"?"selected":"") +'>Компактная · половина ширины</option><option value="wide" '+(item.layout==="wide"?"selected":"") +'>Широкая · вся ширина</option><option value="expanded" '+(item.layout==="expanded"?"selected":"") +'>Расширенная · больше пространства</option></select></div><div class="field" id="metric-editor-unit-wrap"><label for="metric-editor-unit">Единица измерения</label><input id="metric-editor-unit" maxlength="20" value="'+esc(item.unit||'')+'" placeholder="Например, страниц, раз, повторений"></div><div class="field" id="metric-editor-duration-wrap"><label for="metric-editor-duration">Формат продолжительности</label><select id="metric-editor-duration"><option value="minutes" '+(item.durationFormat!=="hoursMinutes"?'selected':'')+'>Только минуты</option><option value="hoursMinutes" '+(item.durationFormat==="hoursMinutes"?'selected':'')+'>Часы и минуты</option></select></div><div class="field" id="metric-editor-mode-wrap"><label for="metric-editor-mode">Что записывать</label><select id="metric-editor-mode"><option value="pages" '+(item.mode==="pages"?'selected':'')+'>Только страницы</option><option value="time" '+(item.mode==="time"?'selected':'')+'>Только время в минутах</option><option value="both" '+(item.mode==="both"?'selected':'')+'>Страницы и время</option></select></div><div class="field" id="metric-editor-options-wrap"><label for="metric-editor-options">Варианты выбора через запятую</label><textarea id="metric-editor-options" rows="3" placeholder="Силовая, Кардио, Прогулка">'+esc((item.options||[]).join(", "))+'</textarea></div><p class="metric-editor-help">Изменение типа не удаляет старые записи. Убранные показатели можно вернуть из архива.</p><p class="form-error" id="metric-editor-error" hidden></p><button type="button" class="primary full" id="metric-editor-save">Сохранить</button><button type="button" class="secondary full" id="metric-editor-cancel">Отмена</button>');
+ const el=modal('<div class="metric-editor-heading"><span class="metric-editor-kicker">МОЙ ЕЖЕДНЕВНИК</span><h2>'+(current?"Настроить показатель":"Новый показатель")+'</h2></div><div class="field"><label for="metric-editor-title">Название</label><input id="metric-editor-title" maxlength="70" value="'+esc(item.title)+'" placeholder="Например, Вакуум"></div><div class="metric-editor-identity"><div><span class="metric-editor-label">Значок</span><button type="button" class="metric-icon-current" id="metric-editor-icon-open" aria-expanded="false"><span id="metric-editor-icon-current">'+esc(item.icon)+'</span><small>Выбрать</small></button></div><div><span class="metric-editor-label">Цвет</span><div class="metric-color-options">'+colorMarkup+'</div></div></div><input id="metric-editor-icon" type="hidden" value="'+esc(item.icon)+'"><input id="metric-editor-color" type="hidden" value="'+esc(item.color)+'"><div class="metric-icon-picker" id="metric-editor-icon-picker" hidden>'+iconMarkup+'</div><div class="field"><label for="metric-editor-type">Тип значения</label><select id="metric-editor-type">'+types.map(([value,label])=>'<option value="'+value+'" '+(item.type===value?'selected':'')+'>'+label+'</option>').join('')+'</select></div><div class="field"><label for="metric-editor-layout">Формат карточки</label><select id="metric-editor-layout"><option value="compact" '+(item.layout==="compact"?"selected":"") +'>Компактная · 1 ячейка</option><option value="wide" '+(item.layout==="wide"?"selected":"") +'>Широкая · 2 ячейки</option><option value="expanded" '+(item.layout==="expanded"?"selected":"") +'>Расширенная · 4 ячейки</option></select></div><div class="field" id="metric-editor-unit-wrap"><label for="metric-editor-unit">Единица измерения</label><input id="metric-editor-unit" maxlength="20" value="'+esc(item.unit||'')+'" placeholder="Например, страниц, раз, повторений"></div><div class="field" id="metric-editor-duration-wrap"><label for="metric-editor-duration">Формат продолжительности</label><select id="metric-editor-duration"><option value="minutes" '+(item.durationFormat!=="hoursMinutes"?'selected':'')+'>Только минуты</option><option value="hoursMinutes" '+(item.durationFormat==="hoursMinutes"?'selected':'')+'>Часы и минуты</option></select></div><div class="field" id="metric-editor-mode-wrap"><label for="metric-editor-mode">Что записывать</label><select id="metric-editor-mode"><option value="pages" '+(item.mode==="pages"?'selected':'')+'>Только страницы</option><option value="time" '+(item.mode==="time"?'selected':'')+'>Только время в минутах</option><option value="both" '+(item.mode==="both"?'selected':'')+'>Страницы и время</option></select></div><div class="field" id="metric-editor-options-wrap"><label for="metric-editor-options">Варианты выбора через запятую</label><textarea id="metric-editor-options" rows="3" placeholder="Силовая, Кардио, Прогулка">'+esc((item.options||[]).join(", "))+'</textarea></div><p class="metric-editor-help">Изменение типа не удаляет старые записи. Убранные показатели можно вернуть из архива.</p><p class="form-error" id="metric-editor-error" hidden></p><button type="button" class="primary full" id="metric-editor-save">Сохранить</button><button type="button" class="secondary full" id="metric-editor-cancel">Отмена</button>');
  const title=el.querySelector("#metric-editor-title"),icon=el.querySelector("#metric-editor-icon"),color=el.querySelector("#metric-editor-color"),type=el.querySelector("#metric-editor-type"),layout=el.querySelector("#metric-editor-layout"),unit=el.querySelector("#metric-editor-unit"),duration=el.querySelector("#metric-editor-duration"),mode=el.querySelector("#metric-editor-mode"),options=el.querySelector("#metric-editor-options"),unitWrap=el.querySelector("#metric-editor-unit-wrap"),durationWrap=el.querySelector("#metric-editor-duration-wrap"),modeWrap=el.querySelector("#metric-editor-mode-wrap"),optionsWrap=el.querySelector("#metric-editor-options-wrap"),iconPicker=el.querySelector("#metric-editor-icon-picker"),iconOpen=el.querySelector("#metric-editor-icon-open"),iconCurrent=el.querySelector("#metric-editor-icon-current"),error=el.querySelector("#metric-editor-error"),saveButton=el.querySelector("#metric-editor-save");
  const sync=()=>{unitWrap.hidden=!["number","scale"].includes(type.value);durationWrap.hidden=type.value!=="duration";modeWrap.hidden=type.value!=="reading";optionsWrap.hidden=type.value!=="choice"};type.onchange=sync;sync();
  el.querySelector("#metric-editor-cancel").onclick=()=>el.remove();

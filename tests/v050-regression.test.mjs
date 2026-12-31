@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { computeMetricGridPlacements, metricGridSpan } from "../src/metric-grid.mjs";
+import { shiftChallengeTimelineData } from "../src/challenge-timeline.mjs";
+
+test("metric formats map to the three agreed grid sizes", () => {
+  assert.deepEqual(metricGridSpan("compact"), { columns: 1, rows: 1 });
+  assert.deepEqual(metricGridSpan("wide"), { columns: 2, rows: 1 });
+  assert.deepEqual(metricGridSpan("expanded"), { columns: 2, rows: 2 });
+  assert.deepEqual(metricGridSpan("unknown"), { columns: 1, rows: 1 });
+});
+
+test("metric grid packs compact, wide and expanded cards without overlap", () => {
+  const cards = [
+    { id: "calories", layout: "compact" },
+    { id: "sleep", layout: "expanded" },
+    { id: "protein", layout: "compact" },
+    { id: "activity", layout: "wide" }
+  ];
+  const placements = computeMetricGridPlacements(cards);
+  assert.equal(placements.length, cards.length);
+  assert.deepEqual(placements.map(item => item.id), cards.map(item => item.id));
+  for (let i = 0; i < placements.length; i += 1) {
+    for (let j = i + 1; j < placements.length; j += 1) {
+      const a = placements[i], b = placements[j];
+      const overlap = a.row < b.row + b.rowSpan && a.row + a.rowSpan > b.row &&
+        a.column < b.column + b.columnSpan && a.column + a.columnSpan > b.column;
+      assert.equal(overlap, false, a.id + " overlaps " + b.id);
+    }
+  }
+});
+
+test("challenge date shift preserves entries across an overlapping year boundary", () => {
+  const original = {
+    "2026-12-30": { workout: { status: "done", note: "A" }, reading: { status: "done" } },
+    "2026-12-31": { workout: { status: "missed", note: "B" }, reading: { status: "done" } },
+    "2027-01-01": { workout: { status: "skipped", note: "C" } },
+    "2027-01-02": { reading: { status: "done" } }
+  };
+  const result = shiftChallengeTimelineData({
+    oldStart: "2026-12-30",
+    newStart: "2026-12-31",
+    oldEnd: "2027-01-01",
+    records: { "2026-12-30": { status: "done" }, "2026-12-31": { status: "missed" } },
+    pausePeriods: [{ startDate: "2026-12-31", endDate: "2027-01-01" }],
+    scheduleHistory: [{ fromDate: "2026-12-30", schedule: { type: "daily" } }],
+    completedAt: "2027-01-01T10:00:00.000Z",
+    habitEntries: original,
+    habitId: "workout"
+  });
+
+  assert.deepEqual(
+    ["2026-12-31", "2027-01-01", "2027-01-02"].map(date => result.habitEntries[date].workout.status),
+    ["done", "missed", "skipped"]
+  );
+  assert.equal(result.habitEntries["2026-12-30"].workout, undefined);
+  assert.equal(result.habitEntries["2026-12-30"].reading.status, "done");
+  assert.equal(result.habitEntries["2026-12-31"].reading.status, "done");
+  assert.equal(result.habitEntries["2027-01-02"].reading.status, "done");
+  assert.equal(result.records["2026-12-31"].status, "done");
+  assert.equal(result.records["2027-01-01"].status, "missed");
+  assert.equal(result.pausePeriods[0].startDate, "2027-01-01");
+  assert.equal(result.pausePeriods[0].endDate, "2027-01-02");
+  assert.equal(result.scheduleHistory[0].fromDate, "2026-12-31");
+  assert.equal(result.completedAt, "2027-01-02T10:00:00.000Z");
+  assert.equal(original["2026-12-30"].workout.status, "done", "input data must not be mutated");
+});
+
+test("challenge date shift refuses external destination conflicts without mutating input", () => {
+  const original = {
+    "2026-12-30": { workout: { status: "done" } },
+    "2026-12-31": { workout: { status: "missed" } }
+  };
+  assert.throws(() => shiftChallengeTimelineData({
+    oldStart: "2026-12-30",
+    newStart: "2026-12-31",
+    oldEnd: "2026-12-30",
+    habitEntries: original,
+    habitId: "workout"
+  }), /уже есть запись/);
+  assert.deepEqual(original, {
+    "2026-12-30": { workout: { status: "done" } },
+    "2026-12-31": { workout: { status: "missed" } }
+  });
+});
+
+
+test("challenge quick actions use the same persistent entry path as the habit link", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes("function challengeCanQuickMark("));
+  assert.ok(app.includes("function dailyChallengeActionsMarkup("));
+  assert.ok(app.includes("function bindChallengeQuickActions("));
+  assert.ok(app.includes('persistChallengeEntry(ch,date,next,current.note||"")'));
+  assert.ok(app.includes("return persistHabitEntry(date,ch.linkedHabitId,status,cleanNote)"));
+  assert.ok(app.includes("challengeQuickActionMarkup(ch,today(),true)"));
+  assert.ok(app.includes("dailyChallengeActionsMarkup(selectedDate)"));
+});
+
+test("challenge editor explains the two tracking modes in plain language", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes("Отдельный учёт — только в челлендже"));
+  assert.ok(app.includes("Общий учёт · "));
+  assert.ok(app.includes("Расписание берётся из привычки"));
+});

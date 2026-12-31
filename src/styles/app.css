@@ -884,3 +884,53 @@ html.has-wallpaper .modal{background:color-mix(in srgb,var(--panel) 94%,transpar
 .challenge-link-settings .subtle{margin:0;font-size:11px;line-height:1.45}
 .metrics-items .metric-layout{cursor:grab}
 .metrics-items .metric-layout.is-dragging{cursor:grabbing}
+
+
+/* v0.50 — three exact metric card sizes and a real two-dimensional grid */
+.metrics-items{
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ grid-auto-rows:minmax(142px,auto);
+ grid-auto-flow:row;
+ align-items:stretch;
+ gap:10px;
+}
+.metrics-items>.metric-layout{position:relative;min-width:0;min-height:142px;height:100%;align-self:stretch}
+.metrics-items>.metric-layout-compact{grid-column:span 1;grid-row:span 1;min-height:142px}
+.metrics-items>.metric-layout-wide{grid-column:span 2;grid-row:span 1;min-height:142px}
+.metrics-items>.metric-layout-expanded{grid-column:span 2;grid-row:span 2;min-height:294px}
+.metrics-items>.metric-layout>.metric-card,
+.metrics-items>.metric-layout>.metric-reading-wrap{width:100%;height:100%;min-width:0;min-height:0;box-sizing:border-box}
+.metrics-items>.metric-layout-expanded>.metric-card,
+.metrics-items>.metric-layout-expanded>.metric-reading-wrap{min-height:294px}
+.metric-drag-placeholder{border:1.5px dashed var(--accent)!important;border-radius:17px;background:color-mix(in srgb,var(--accent) 8%,var(--panel))!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 12%,transparent)}
+.metric-drag-floating{filter:drop-shadow(0 16px 26px rgba(0,0,0,.24));opacity:.98;pointer-events:none!important}
+.metric-drag-floating .metric-card{border:1px solid color-mix(in srgb,var(--metric-accent,var(--accent)) 35%,var(--line));border-radius:15px;background:var(--panel2);color:var(--text);box-shadow:0 10px 24px rgba(0,0,0,.14)}
+body.metric-drag-active{overscroll-behavior:none;touch-action:none}
+.metrics-items .metric-layout{cursor:grab}
+.metrics-items .metric-layout input,.metrics-items .metric-layout select,.metrics-items .metric-layout textarea{touch-action:manipulation}
+@media(max-width:390px){
+ .metrics-items{gap:9px;grid-auto-rows:minmax(136px,auto)}
+ .metrics-items>.metric-layout-compact,.metrics-items>.metric-layout-wide{min-height:136px}
+ .metrics-items>.metric-layout-expanded{min-height:280px}
+ .metrics-items>.metric-layout-expanded>.metric-card,.metrics-items>.metric-layout-expanded>.metric-reading-wrap{min-height:280px}
+}
+
+/* Fast, reversible challenge completion */
+.challenge-card-actions{align-items:center;gap:8px}
+.challenge-quick-mark{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--muted);font:650 11px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;white-space:nowrap;touch-action:manipulation}
+.challenge-quick-mark>span{display:grid;place-items:center;width:20px;height:20px;border:1.5px solid currentColor;border-radius:50%;font-size:13px;font-weight:800;line-height:1}
+.challenge-quick-mark.is-done{border-color:color-mix(in srgb,var(--success) 40%,var(--line));background:var(--success-bg);color:var(--success-text)}
+.challenge-quick-mark.is-done>span{border-color:var(--success);background:var(--success);color:white}
+.challenge-quick-mark:disabled{opacity:.55}
+.challenge-quick-mark.is-compact{min-height:30px;padding:4px 8px;font-size:10px}
+.challenge-quick-panel{margin:12px 0;padding:14px}
+.challenge-quick-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.challenge-quick-heading h2{margin:0;font-size:15px}
+.challenge-quick-heading p{margin:3px 0 0;color:var(--muted);font-size:11px}
+.challenge-quick-heading>span{flex:none;color:var(--accent);font-size:13px;font-weight:800}
+.challenge-quick-list{display:grid;gap:0}
+.challenge-quick-row{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 0;border-top:1px solid var(--line-soft)}
+.challenge-quick-icon{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:11px;background:var(--panel2);font-size:19px}
+.challenge-quick-copy{display:grid;gap:3px;flex:1;min-width:0}
+.challenge-quick-copy strong{overflow-wrap:anywhere;font-size:13px}
+.challenge-quick-copy small{color:var(--muted);font-size:10px}
