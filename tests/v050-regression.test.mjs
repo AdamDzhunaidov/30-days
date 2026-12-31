@@ -114,3 +114,27 @@ test("task time picker markup remains valid and analytics stays connected", () =
   assert.ok(app.includes("function analyticsChallengePanel()"));
   assert.ok(app.includes("analyticsChallengePanel()"));
 });
+
+
+test("metric drag is started only from an explicit handle and preserves native page scrolling", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  assert.ok(app.includes('class="metric-drag-handle"'));
+  assert.ok(app.includes('event.target.closest(".metric-drag-handle")'));
+  assert.ok(app.includes("container.setPointerCapture(event.pointerId)"));
+  assert.ok(app.includes("timer=setTimeout(startDrag,320)"));
+  assert.ok(css.includes(".metrics-items>.metric-layout{touch-action:pan-y}"));
+  assert.ok(css.includes("touch-action:none"));
+  assert.ok(css.includes("metric-drag-handle"));
+  assert.ok(!app.includes('event.target.closest(".metric-layout[data-metric-id]")'));
+});
+
+test("mobile asset versions and service worker shell cache are advanced together", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
+  assert.ok(html.includes("./src/app.js?v=65"));
+  assert.ok(html.includes("./src/styles/app.css?v=52"));
+  assert.ok(sw.includes("30-days-shell-v71"));
+  assert.ok(sw.includes("./src/app.js?v=65"));
+  assert.ok(sw.includes("./src/styles/app.css?v=52"));
+});
