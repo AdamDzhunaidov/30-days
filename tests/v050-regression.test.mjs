@@ -103,3 +103,14 @@ test("challenge editor explains the two tracking modes in plain language", () =>
   assert.ok(app.includes("Общий учёт · "));
   assert.ok(app.includes("Расписание берётся из привычки"));
 });
+
+test("task time picker markup remains valid and analytics stays connected", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes('aria-label="Время"></span><button type="button" class="time-clear"'));
+  assert.equal(app.includes('aria-label="Время" ">'), false);
+  assert.ok(app.includes("function bindTimePicker(root,id)"));
+  assert.ok(app.includes("function openDayTaskMenu(sid,id)"));
+  assert.ok(app.includes("function editDayTask(sid,id)"));
+  assert.ok(app.includes("function analyticsChallengePanel()"));
+  assert.ok(app.includes("analyticsChallengePanel()"));
+});
