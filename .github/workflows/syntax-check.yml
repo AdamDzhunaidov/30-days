@@ -1,4 +1,4 @@
-name: JavaScript syntax check
+name: JavaScript and regression checks
 
 on:
   pull_request:
@@ -6,12 +6,17 @@ on:
     branches: [main]
 
 jobs:
-  syntax:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check application JavaScript syntax
-        run: node --check src/app.js
+      - name: Check JavaScript syntax
+        run: |
+          node --check src/app.js
+          node --check src/metric-grid.mjs
+          node --check src/challenge-timeline.mjs
+      - name: Run regression tests
+        run: node --test tests/*.test.mjs
