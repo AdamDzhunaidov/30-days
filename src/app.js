@@ -1,3 +1,5 @@
+import { computeMetricGridPlacements } from "./metric-grid.mjs";
+import { shiftChallengeTimelineData } from "./challenge-timeline.mjs";
 const SECTION_SEED=[{id:"morning",name:"Утро",icon:"🌅",tasks:[]},{id:"work",name:"Работа",icon:"💼",tasks:[]},{id:"personal",name:"Личное",icon:"👤",tasks:[]},{id:"activity",name:"Активность",icon:"💪",tasks:[]},{id:"growth",name:"Саморазвитие",icon:"📚",tasks:[]},{id:"evening",name:"Вечер",icon:"🌆",tasks:[]}];
 const TASK_RECOMMENDATIONS={morning:[{name:"Проснуться и встать",icon:"🌅"},{name:"Утренняя молитва или тихое время",icon:"🤲"},{name:"Заправить кровать",icon:"🛏️"},{name:"Умыться",icon:"💧"},{name:"Почистить зубы",icon:"🪥"},{name:"Принять душ",icon:"🚿"},{name:"Уход за собой",icon:"🧴"},{name:"Завтрак",icon:"🍳"},{name:"Прочитать несколько страниц",icon:"📖"},{name:"Составить план на день",icon:"📝"}],evening:[{name:"Прогулка после ужина",icon:"🚶"},{name:"Вечерний уход",icon:"🧴"},{name:"Подвести итоги дня",icon:"📓"},{name:"Подготовить вещи на завтра",icon:"🎒"},{name:"Подготовиться ко сну",icon:"🌙"}]};
 const HABIT_RECOMMENDATIONS=[{name:"Питание",icon:"🥗"},{name:"Режим сна",icon:"🌙"},{name:"Физическая активность",icon:"💪"},{name:"Контроль контента",icon:"📵"},{name:"Без вредных привычек",icon:"🌱"}];
@@ -1123,49 +1125,139 @@ function metricDefinitionMarkup(def,d){
  else if(def.type==="scale"){const value=String(d.metrics?.[def.id]??"");markup='<div class="field metric-card metric-scale-card" style="--metric-accent:'+metricColorValue(def.color)+'"><div class="metric-card-heading"><span class="metric-icon">'+esc(def.icon||"✦")+'</span><strong>'+esc(def.title)+'</strong></div><div class="metric-scale-reading"><strong data-metric-scale-value="'+esc(def.id)+'">'+(value?esc(value):"—")+'</strong><span>/ 10</span></div><input class="metric-scale-range" id="metric-'+esc(def.id)+'" type="range" min="1" max="10" step="1" data-metric-scale="'+esc(def.id)+'" data-metric="'+esc(def.id)+'" value="'+(value||"5")+'" aria-label="'+esc(def.title)+', оценка от 1 до 10"><div class="metric-scale-ends"><span>Очень низко</span><span>Отлично</span></div></div>'}
  else if(def.type==="checkbox")markup='<label class="metric-card metric-check-card" style="--metric-accent:'+metricColorValue(def.color)+'"><span class="metric-icon">'+esc(def.icon||"✦")+'</span><strong>'+esc(def.title)+'</strong><input type="checkbox" data-metric="'+esc(def.id)+'" '+(String(d.metrics?.[def.id]??"")==="1"?"checked":"")+'></label>';
  else markup=metricTextMarkup(def.title,def.id,"Записать…",d,def.icon,def.unit,def.color);
- const layout=def.type==="interval"||def.type==="prayers"?"expanded":(["compact","wide","expanded"].includes(def.layout)?def.layout:"compact");
- return '<div class="metric-layout metric-layout-'+layout+'" data-metric-id="'+esc(def.id)+'">'+markup+'</div>';
+ const layout=["compact","wide","expanded"].includes(def.layout)?def.layout:(def.type==="interval"||def.type==="prayers"?"expanded":def.type==="choice"||def.id==="energy"?"wide":"compact");
+ return '<div class="metric-layout metric-layout-'+layout+'" data-metric-id="'+esc(def.id)+'" data-metric-layout="'+layout+'">'+markup+'</div>';
+}
+let metricDragCleanup=null;
+function layoutMetricGrid(container){
+ if(!container)return;
+ const cards=[...container.children].filter(node=>node.matches(".metric-layout[data-metric-id],.metric-drag-placeholder[data-metric-id]"));
+ const placements=computeMetricGridPlacements(cards,2);
+ const byId=new Map(cards.map(node=>[node.dataset.metricId,node]));
+ for(const placement of placements){
+  const node=byId.get(placement.id);if(!node)continue;
+  node.style.gridColumn=placement.column+" / span "+placement.columnSpan;
+  node.style.gridRow=placement.row+" / span "+placement.rowSpan;
+ }
 }
 function bindMetricDrag(){
+ if(metricDragCleanup){metricDragCleanup();metricDragCleanup=null}
  const container=app.querySelector(".metrics-items");if(!container)return;
- let pending=null,dragging=null,timer=null;
- const clear=()=>{if(timer)clearTimeout(timer);timer=null;if(dragging){dragging.classList.remove("is-dragging");container.querySelectorAll(".is-drop-target").forEach(node=>node.classList.remove("is-drop-target"))}pending=null;dragging=null};
- container.onpointerdown=event=>{
-  if(event.button!==0&&event.pointerType==="mouse")return;
+ layoutMetricGrid(container);
+ let pending=null,drag=null,timer=null,animationFrame=0;
+ const clearTimer=()=>{if(timer)clearTimeout(timer);timer=null};
+ const preventTouchScroll=event=>{if(drag&&event.cancelable)event.preventDefault()};
+ const detachDragState=()=>{
+  if(animationFrame)cancelAnimationFrame(animationFrame);animationFrame=0;
+  document.removeEventListener("touchmove",preventTouchScroll,{passive:false});
+  document.body.classList.remove("metric-drag-active");
+ };
+ const resetFloating=()=>{
+  if(!drag)return;
+  drag.placeholder.replaceWith(drag.card);drag.floating.remove();
+  for(const node of drag.originalOrder)container.appendChild(node);
+  drag=null;detachDragState();layoutMetricGrid(container);
+ };
+ const moveFloating=(x,y)=>{
+  if(!drag)return;
+  drag.x=x;drag.y=y;
+  drag.floating.style.left=(x-drag.offsetX)+"px";
+  drag.floating.style.top=(y-drag.offsetY)+"px";
+ };
+ const placePlaceholder=(x,y)=>{
+  if(!drag)return;
+  const hit=document.elementFromPoint(x,y)?.closest(".metric-layout[data-metric-id],.metric-drag-placeholder[data-metric-id]");
+  if(!hit||!container.contains(hit)||hit===drag.placeholder)return;
+  const rect=hit.getBoundingClientRect();
+  const dx=Math.abs(x-(rect.left+rect.width/2))/Math.max(1,rect.width/2);
+  const dy=Math.abs(y-(rect.top+rect.height/2))/Math.max(1,rect.height/2);
+  const useHorizontal=rect.width<rect.height*1.35&&dx>dy;
+  const before=useHorizontal?x<rect.left+rect.width/2:y<rect.top+rect.height/2;
+  if(before){if(drag.placeholder.nextElementSibling!==hit)container.insertBefore(drag.placeholder,hit)}
+  else if(drag.placeholder!==hit.nextElementSibling)container.insertBefore(drag.placeholder,hit.nextElementSibling);
+  layoutMetricGrid(container);
+ };
+ const autoScroll=()=>{
+  if(!drag)return;
+  const edge=84,upper=drag.y<edge,lower=drag.y>window.innerHeight-edge;
+  if(upper)window.scrollBy(0,-Math.max(4,Math.ceil((edge-drag.y)/8)));
+  else if(lower)window.scrollBy(0,Math.max(4,Math.ceil((drag.y-(window.innerHeight-edge))/8)));
+  moveFloating(drag.x,drag.y);placePlaceholder(drag.x,drag.y);
+  animationFrame=requestAnimationFrame(autoScroll);
+ };
+ const startDrag=()=>{
+  if(!pending||!pending.card.isConnected)return;
+  const card=pending.card,rect=card.getBoundingClientRect(),originalOrder=[...container.children];
+  const placeholder=document.createElement("div");
+  placeholder.className="metric-layout metric-drag-placeholder metric-layout-"+card.dataset.metricLayout;
+  placeholder.dataset.metricId=card.dataset.metricId;placeholder.dataset.metricLayout=card.dataset.metricLayout;placeholder.setAttribute("aria-hidden","true");
+  placeholder.style.minHeight=rect.height+"px";
+  card.replaceWith(placeholder);
+  const floating=card.cloneNode(true);
+  floating.classList.add("metric-drag-floating");floating.setAttribute("aria-hidden","true");
+  floating.style.position="fixed";floating.style.left=rect.left+"px";floating.style.top=rect.top+"px";
+  floating.style.width=rect.width+"px";floating.style.height=rect.height+"px";floating.style.zIndex="10000";floating.style.pointerEvents="none";
+  floating.style.margin="0";floating.style.transform="scale(1.025)";
+  document.body.appendChild(floating);
+  drag={card,placeholder,floating,originalOrder,pointerId:pending.pointerId,
+   offsetX:pending.x-rect.left,offsetY:pending.y-rect.top,x:pending.x,y:pending.y,moved:false};
+  pending=null;clearTimer();document.body.classList.add("metric-drag-active");
+  document.addEventListener("touchmove",preventTouchScroll,{passive:false});
+  animationFrame=requestAnimationFrame(autoScroll);
+ };
+ const onPointerDown=event=>{
+  if(event.pointerType==="mouse"&&event.button!==0)return;
   const card=event.target.closest(".metric-layout[data-metric-id]");
   if(!card||!container.contains(card)||event.target.closest("input,select,textarea,button,label,[contenteditable=true]"))return;
-  clear();
-  pending={card,id:card.dataset.metricId,x:event.clientX,y:event.clientY,pointerId:event.pointerId};
-  timer=setTimeout(()=>{if(!pending)return;dragging=pending.card;dragging.classList.add("is-dragging");try{container.setPointerCapture(pending.pointerId)}catch{}},420);
+  clearTimer();pending={card,pointerId:event.pointerId,x:event.clientX,y:event.clientY};
+  timer=setTimeout(startDrag,430);
  };
- container.onpointermove=event=>{
+ const onPointerMove=event=>{
+  if(drag&&event.pointerId===drag.pointerId){
+   if(event.cancelable)event.preventDefault();
+   const moved=Math.abs(event.clientX-drag.x)+Math.abs(event.clientY-drag.y)>1;
+   drag.moved=drag.moved||moved;moveFloating(event.clientX,event.clientY);placePlaceholder(drag.x,drag.y);return;
+  }
   if(!pending||event.pointerId!==pending.pointerId)return;
-  if(!dragging){
-   if(Math.abs(event.clientX-pending.x)>9||Math.abs(event.clientY-pending.y)>9){clearTimeout(timer);timer=null;pending=null}
+  if(Math.hypot(event.clientX-pending.x,event.clientY-pending.y)>10){clearTimer();pending=null}
+ };
+ const onPointerUp=async event=>{
+  if(drag&&event.pointerId===drag.pointerId){
+   const state=drag,orderBefore=state.originalOrder.map(node=>node.dataset?.metricId).filter(Boolean);
+   const orderAfter=[...container.querySelectorAll(":scope > .metric-layout[data-metric-id],:scope > .metric-drag-placeholder[data-metric-id]")].map(node=>node.dataset.metricId);
+   state.placeholder.replaceWith(state.card);state.floating.remove();state.card.classList.remove("is-dragging");
+   drag=null;detachDragState();layoutMetricGrid(container);
+   const previous=JSON.parse(JSON.stringify(db.metricDefinitions||[]));
+   if(!state.moved||orderBefore.join("|")===orderAfter.join("|"))return;
+   const byId=new Map(previous.filter(item=>item.visible!==false).map(item=>[item.id,item]));
+   const next=orderAfter.map(id=>byId.get(id)).filter(Boolean);
+   const hidden=previous.filter(item=>item.visible===false);
+   if(next.length!==previous.filter(item=>item.visible!==false).length){renderDay();return}
+   db.metricDefinitions=next.concat(hidden);
+   try{await save(true);renderDay()}
+   catch(error){db.metricDefinitions=previous;renderDay();alert("Не удалось сохранить порядок показателей. Прежний порядок восстановлен.");console.error(error)}
    return;
   }
-  event.preventDefault();
-  const target=document.elementFromPoint(event.clientX,event.clientY)?.closest(".metric-layout[data-metric-id]");
-  if(!target||target===dragging||!container.contains(target))return;
-  const rect=target.getBoundingClientRect(),before=event.clientY<rect.top+rect.height/2;
-  container.querySelectorAll(".is-drop-target").forEach(node=>node.classList.remove("is-drop-target"));
-  target.classList.add("is-drop-target");
-  if(before)container.insertBefore(dragging,target);else container.insertBefore(dragging,target.nextSibling);
+  if(pending&&event.pointerId===pending.pointerId){clearTimer();pending=null}
  };
- container.onpointerup=async event=>{
-  if(!pending||event.pointerId!==pending.pointerId)return;
-  const didDrag=!!dragging;
-  if(timer)clearTimeout(timer);timer=null;
-  if(!didDrag){pending=null;return}
-  const ordered=[...container.querySelectorAll(":scope > .metric-layout[data-metric-id]")].map(node=>node.dataset.metricId);
-  const previous=JSON.parse(JSON.stringify(db.metricDefinitions||[])),visible=previous.filter(item=>item.visible!==false),hidden=previous.filter(item=>item.visible===false),byId=new Map(visible.map(item=>[item.id,item]));
-  const next=ordered.map(id=>byId.get(id)).filter(Boolean).concat(hidden);
-  db.metricDefinitions=next;
-  clear();
-  try{await save(true);if(screen==="day")renderDay();else if(screen==="plannerSettings")renderPlannerSettings()}
-  catch(error){db.metricDefinitions=previous;if(screen==="day")renderDay();else if(screen==="plannerSettings")renderPlannerSettings();alert("Не удалось сохранить порядок показателей. Прежний порядок восстановлен.");console.error(error)}
+ const onPointerCancel=event=>{
+  if(drag&&event.pointerId===drag.pointerId){resetFloating();return}
+  if(pending&&event.pointerId===pending.pointerId){clearTimer();pending=null}
  };
- container.onpointercancel=clear;
+ const onWindowBlur=()=>{clearTimer();pending=null;if(drag)resetFloating()};
+ container.addEventListener("pointerdown",onPointerDown);
+ document.addEventListener("pointermove",onPointerMove,{passive:false});
+ document.addEventListener("pointerup",onPointerUp);
+ document.addEventListener("pointercancel",onPointerCancel);
+ window.addEventListener("blur",onWindowBlur);
+ metricDragCleanup=()=>{
+  clearTimer();pending=null;if(drag)resetFloating();
+  container.removeEventListener("pointerdown",onPointerDown);
+  document.removeEventListener("pointermove",onPointerMove,{passive:false});
+  document.removeEventListener("pointerup",onPointerUp);
+  document.removeEventListener("pointercancel",onPointerCancel);
+  window.removeEventListener("blur",onWindowBlur);
+ };
 }
 function metricFilledCount(day){const defs=(db.metricDefinitions||[]).filter(item=>item.visible!==false);return defs.filter(def=>(def.id==="workout"&&!((def.options||[]).includes(String(day.metrics?.[def.id]??"")))?false:String(day.metrics?.[def.id]??"").trim()!=="")||(def.type==="reading"&&String(day.metrics?.[def.id+"Minutes"]??"").trim()!=="")||(def.type==="prayers"&&Object.values(day.prayerChecks||{}).some(value=>value===true))).length}
 function metricGlanceValue(id,day){const value=String(day.metrics?.[id]??"");if(id==="sleep"){const sleep=parseSleepMetric(value);return sleep.start&&sleep.end?sleepDurationText(sleep.start,sleep.end).replace(" сна",""):value||"—"}if(!value)return"—";if(id==="protein")return value+" г";if(id==="calories")return value+" ккал";if(id==="steps")return Number(value).toLocaleString("ru-RU");return value}
@@ -1499,7 +1591,7 @@ function openMetricEditor(id=null){
  const colors=[["turquoise","Бирюзовый"],["blue","Голубой"],["violet","Фиолетовый"],["amber","Янтарный"],["coral","Коралловый"],["green","Зелёный"]];
  const colorMarkup=colors.map(([value,label])=>'<button type="button" class="metric-color-option '+(item.color===value?'is-selected':'')+'" data-metric-color="'+value+'" aria-label="'+label+'" aria-pressed="'+(item.color===value)+'"><span style="background:'+metricColorValue(value)+'"></span></button>').join("");
  const iconMarkup=METRIC_EDITOR_ICONS.map(value=>'<button type="button" class="metric-icon-option '+(item.icon===value?'is-selected':'')+'" data-metric-editor-icon="'+value+'" aria-label="Значок '+value+'">'+value+'</button>').join("");
- const el=modal('<div class="metric-editor-heading"><span class="metric-editor-kicker">МОЙ ЕЖЕДНЕВНИК</span><h2>'+(current?"Настроить показатель":"Новый показатель")+'</h2></div><div class="field"><label for="metric-editor-title">Название</label><input id="metric-editor-title" maxlength="70" value="'+esc(item.title)+'" placeholder="Например, Вакуум"></div><div class="metric-editor-identity"><div><span class="metric-editor-label">Значок</span><button type="button" class="metric-icon-current" id="metric-editor-icon-open" aria-expanded="false"><span id="metric-editor-icon-current">'+esc(item.icon)+'</span><small>Выбрать</small></button></div><div><span class="metric-editor-label">Цвет</span><div class="metric-color-options">'+colorMarkup+'</div></div></div><input id="metric-editor-icon" type="hidden" value="'+esc(item.icon)+'"><input id="metric-editor-color" type="hidden" value="'+esc(item.color)+'"><div class="metric-icon-picker" id="metric-editor-icon-picker" hidden>'+iconMarkup+'</div><div class="field"><label for="metric-editor-type">Тип значения</label><select id="metric-editor-type">'+types.map(([value,label])=>'<option value="'+value+'" '+(item.type===value?'selected':'')+'>'+label+'</option>').join('')+'</select></div><div class="field"><label for="metric-editor-layout">Формат карточки</label><select id="metric-editor-layout"><option value="compact" '+(item.layout==="compact"?"selected":"") +'>Компактная · половина ширины</option><option value="wide" '+(item.layout==="wide"?"selected":"") +'>Широкая · вся ширина</option><option value="expanded" '+(item.layout==="expanded"?"selected":"") +'>Расширенная · больше пространства</option></select></div><div class="field" id="metric-editor-unit-wrap"><label for="metric-editor-unit">Единица измерения</label><input id="metric-editor-unit" maxlength="20" value="'+esc(item.unit||'')+'" placeholder="Например, страниц, раз, повторений"></div><div class="field" id="metric-editor-duration-wrap"><label for="metric-editor-duration">Формат продолжительности</label><select id="metric-editor-duration"><option value="minutes" '+(item.durationFormat!=="hoursMinutes"?'selected':'')+'>Только минуты</option><option value="hoursMinutes" '+(item.durationFormat==="hoursMinutes"?'selected':'')+'>Часы и минуты</option></select></div><div class="field" id="metric-editor-mode-wrap"><label for="metric-editor-mode">Что записывать</label><select id="metric-editor-mode"><option value="pages" '+(item.mode==="pages"?'selected':'')+'>Только страницы</option><option value="time" '+(item.mode==="time"?'selected':'')+'>Только время в минутах</option><option value="both" '+(item.mode==="both"?'selected':'')+'>Страницы и время</option></select></div><div class="field" id="metric-editor-options-wrap"><label for="metric-editor-options">Варианты выбора через запятую</label><textarea id="metric-editor-options" rows="3" placeholder="Силовая, Кардио, Прогулка">'+esc((item.options||[]).join(", "))+'</textarea></div><p class="metric-editor-help">Изменение типа не удаляет старые записи. Убранные показатели можно вернуть из архива.</p><p class="form-error" id="metric-editor-error" hidden></p><button type="button" class="primary full" id="metric-editor-save">Сохранить</button><button type="button" class="secondary full" id="metric-editor-cancel">Отмена</button>');
+ const el=modal('<div class="metric-editor-heading"><span class="metric-editor-kicker">МОЙ ЕЖЕДНЕВНИК</span><h2>'+(current?"Настроить показатель":"Новый показатель")+'</h2></div><div class="field"><label for="metric-editor-title">Название</label><input id="metric-editor-title" maxlength="70" value="'+esc(item.title)+'" placeholder="Например, Вакуум"></div><div class="metric-editor-identity"><div><span class="metric-editor-label">Значок</span><button type="button" class="metric-icon-current" id="metric-editor-icon-open" aria-expanded="false"><span id="metric-editor-icon-current">'+esc(item.icon)+'</span><small>Выбрать</small></button></div><div><span class="metric-editor-label">Цвет</span><div class="metric-color-options">'+colorMarkup+'</div></div></div><input id="metric-editor-icon" type="hidden" value="'+esc(item.icon)+'"><input id="metric-editor-color" type="hidden" value="'+esc(item.color)+'"><div class="metric-icon-picker" id="metric-editor-icon-picker" hidden>'+iconMarkup+'</div><div class="field"><label for="metric-editor-type">Тип значения</label><select id="metric-editor-type">'+types.map(([value,label])=>'<option value="'+value+'" '+(item.type===value?'selected':'')+'>'+label+'</option>').join('')+'</select></div><div class="field"><label for="metric-editor-layout">Формат карточки</label><select id="metric-editor-layout"><option value="compact" '+(item.layout==="compact"?"selected":"") +'>Компактная · 1 ячейка</option><option value="wide" '+(item.layout==="wide"?"selected":"") +'>Широкая · 2 ячейки</option><option value="expanded" '+(item.layout==="expanded"?"selected":"") +'>Расширенная · 4 ячейки</option></select></div><div class="field" id="metric-editor-unit-wrap"><label for="metric-editor-unit">Единица измерения</label><input id="metric-editor-unit" maxlength="20" value="'+esc(item.unit||'')+'" placeholder="Например, страниц, раз, повторений"></div><div class="field" id="metric-editor-duration-wrap"><label for="metric-editor-duration">Формат продолжительности</label><select id="metric-editor-duration"><option value="minutes" '+(item.durationFormat!=="hoursMinutes"?'selected':'')+'>Только минуты</option><option value="hoursMinutes" '+(item.durationFormat==="hoursMinutes"?'selected':'')+'>Часы и минуты</option></select></div><div class="field" id="metric-editor-mode-wrap"><label for="metric-editor-mode">Что записывать</label><select id="metric-editor-mode"><option value="pages" '+(item.mode==="pages"?'selected':'')+'>Только страницы</option><option value="time" '+(item.mode==="time"?'selected':'')+'>Только время в минутах</option><option value="both" '+(item.mode==="both"?'selected':'')+'>Страницы и время</option></select></div><div class="field" id="metric-editor-options-wrap"><label for="metric-editor-options">Варианты выбора через запятую</label><textarea id="metric-editor-options" rows="3" placeholder="Силовая, Кардио, Прогулка">'+esc((item.options||[]).join(", "))+'</textarea></div><p class="metric-editor-help">Изменение типа не удаляет старые записи. Убранные показатели можно вернуть из архива.</p><p class="form-error" id="metric-editor-error" hidden></p><button type="button" class="primary full" id="metric-editor-save">Сохранить</button><button type="button" class="secondary full" id="metric-editor-cancel">Отмена</button>');
  const title=el.querySelector("#metric-editor-title"),icon=el.querySelector("#metric-editor-icon"),color=el.querySelector("#metric-editor-color"),type=el.querySelector("#metric-editor-type"),layout=el.querySelector("#metric-editor-layout"),unit=el.querySelector("#metric-editor-unit"),duration=el.querySelector("#metric-editor-duration"),mode=el.querySelector("#metric-editor-mode"),options=el.querySelector("#metric-editor-options"),unitWrap=el.querySelector("#metric-editor-unit-wrap"),durationWrap=el.querySelector("#metric-editor-duration-wrap"),modeWrap=el.querySelector("#metric-editor-mode-wrap"),optionsWrap=el.querySelector("#metric-editor-options-wrap"),iconPicker=el.querySelector("#metric-editor-icon-picker"),iconOpen=el.querySelector("#metric-editor-icon-open"),iconCurrent=el.querySelector("#metric-editor-icon-current"),error=el.querySelector("#metric-editor-error"),saveButton=el.querySelector("#metric-editor-save");
  const sync=()=>{unitWrap.hidden=!["number","scale"].includes(type.value);durationWrap.hidden=type.value!=="duration";modeWrap.hidden=type.value!=="reading";optionsWrap.hidden=type.value!=="choice"};type.onchange=sync;sync();
  el.querySelector("#metric-editor-cancel").onclick=()=>el.remove();
