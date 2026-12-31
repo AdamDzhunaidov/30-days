@@ -33,7 +33,7 @@ test("metric grid packs compact, wide and expanded cards without overlap", () =>
 test("challenge date shift preserves entries across an overlapping year boundary", () => {
   const original = {
     "2026-12-30": { workout: { status: "done", note: "A" }, reading: { status: "done" } },
-    "2026-12-31": { workout: { status: "missed", note: "B" } },
+    "2026-12-31": { workout: { status: "missed", note: "B" }, reading: { status: "done" } },
     "2027-01-01": { workout: { status: "skipped", note: "C" } },
     "2027-01-02": { reading: { status: "done" } }
   };
@@ -53,9 +53,9 @@ test("challenge date shift preserves entries across an overlapping year boundary
     ["2026-12-31", "2027-01-01", "2027-01-02"].map(date => result.habitEntries[date].workout.status),
     ["done", "missed", "skipped"]
   );
-  assert.equal(result.habitEntries["2026-12-30"], undefined);
-  assert.equal(result.habitEntries["2026-12-31"].reading.status, undefined);
-  assert.equal(result.habitEntries["2026-12-31"].reading.status === "done", true);
+  assert.equal(result.habitEntries["2026-12-30"].workout, undefined);
+  assert.equal(result.habitEntries["2026-12-30"].reading.status, "done");
+  assert.equal(result.habitEntries["2026-12-31"].reading.status, "done");
   assert.equal(result.habitEntries["2027-01-02"].reading.status, "done");
   assert.equal(result.records["2026-12-31"].status, "done");
   assert.equal(result.records["2027-01-01"].status, "missed");
