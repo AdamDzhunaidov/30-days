@@ -839,7 +839,12 @@ function openChallengeEditor(id,seed={}){
   const name=el.querySelector("#challenge-name").value.trim(),startDate=el.querySelector("#challenge-start").value,durationDays=Number(durationInput.value),linkedHabitId=link.value||null;
   if(!name){error.textContent="Введи название челленджа.";error.hidden=false;el.querySelector("#challenge-name").focus();return}
   if(!isValidDateKey(startDate)){error.textContent="Укажи корректную дату начала.";error.hidden=false;return}
-  if(ch&&startDate!==ch.startDate&&ch.linkedHabitId&&!confirm("Челлендж связан с привычкой. Её общие отметки в периоде челленджа тоже переместятся на новые даты. История не будет удалена. Продолжить?"))return;
+  if(ch&&startDate!==ch.startDate&&ch.linkedHabitId){
+   const message=linkedHabitId===ch.linkedHabitId
+    ?"Челлендж связан с привычкой. Её общие отметки в периоде челленджа переместятся на новые даты. История не будет удалена. Продолжить?"
+    :"Связь с прежней привычкой изменится. Её история останется на исходных датах, а отметки челленджа будут перенесены на новую дату начала. Продолжить?";
+   if(!confirm(message))return;
+  }
   if(!Number.isInteger(durationDays)||durationDays<1||durationDays>3650){error.textContent="Продолжительность должна быть от 1 до 3650 дней.";error.hidden=false;return}
   const selectedHabit=linkedHabitId?habitProfile(linkedHabitId):null;
   if(linkedHabitId&&!selectedHabit){error.textContent="Выбранная привычка больше не найдена.";error.hidden=false;return}
