@@ -13,6 +13,7 @@ function monthKey(k){return k.slice(0,7)}
 const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=9;
 const BACKGROUND_DB_NAME="30days-assets",BACKGROUND_PREF_KEY="30days-background-settings-v1",BACKGROUND_FALLBACK_KEY="30days-background-image-v1";
 const CHALLENGE_DEMO_KEY="30days-challenge-demo-hidden-v1";
+const CHALLENGE_MILESTONE_KEY="30days-challenge-milestones-v1";
 let db=emptyDB(),idb=null,backgroundDB=null,backgroundObjectUrl=null,backgroundSettings={mode:"none",preset:"aurora",dim:62},storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today()),selectedChallengeId=null,challengeCalendarExpanded=false;
 const app=document.querySelector("#app");let detailsOpen={metrics:false,reflection:false};
 const THEME_STORAGE_KEY="30days-theme";
@@ -670,6 +671,28 @@ function challengeStats(ch){
 function challengeRangeStats(ch,rangeStart,rangeEnd){
  return calculateChallengeStats({startDate:ch.startDate,endDate:challengeEffectiveEndDate(ch),asOf:today(),rangeStart,rangeEnd,scheduleForDate:date=>challengeScheduleForDate(ch,date),isPaused:date=>challengeIsPaused(ch,date),getEntry:date=>getChallengeEntry(ch,date),weeklyTargets:normaliseWeeklyTargets(ch.weeklyTargets)});
 }
+function showChallengeMilestone(ch,previousPercentage){
+ const current=challengeStats(ch).percentage??0,previous=Number.isFinite(previousPercentage)?previousPercentage:0;
+ if(current<=previous)return;
+ const milestones=[25,50,75,100],crossed=milestones.filter(value=>previous<value&&current>=value);
+ if(!crossed.length)return;
+ let seenByChallenge={};
+ try{const raw=JSON.parse(localStorage.getItem(CHALLENGE_MILESTONE_KEY)||"{}");if(raw&&typeof raw==="object"&&!Array.isArray(raw))seenByChallenge=raw}catch{}
+ const seen=Array.isArray(seenByChallenge[ch.id])?seenByChallenge[ch.id]:[];
+ const fresh=crossed.filter(value=>!seen.includes(value));
+ if(!fresh.length)return;
+ seenByChallenge[ch.id]=[...new Set([...seen,...crossed])];
+ try{localStorage.setItem(CHALLENGE_MILESTONE_KEY,JSON.stringify(seenByChallenge))}catch{}
+ const milestone=Math.max(...fresh),copy=({25:["Отличное начало!","Пройдено 25% челленджа."],50:["Половина пути!","Ты выполнил половину плана."],75:["Финиш уже близко!","Осталась последняя четверть."],100:["Цель достигнута!","Полный план выполнен."]})[milestone];
+ document.querySelector(".challenge-milestone-toast")?.remove();
+ const toast=document.createElement("div");
+ toast.className="challenge-milestone-toast";
+ toast.setAttribute("role","status");toast.setAttribute("aria-live","polite");
+ toast.innerHTML='<span class="challenge-milestone-mark" aria-hidden="true">✦</span><span><strong>'+copy[0]+'</strong><small>'+copy[1]+'</small></span><b>'+milestone+'%</b>';
+ document.body.append(toast);
+ requestAnimationFrame(()=>toast.classList.add("is-visible"));
+ setTimeout(()=>{toast.classList.remove("is-visible");setTimeout(()=>toast.remove(),240)},2800);
+}
 function challengeColorValue(color){return({teal:"#38BFA5",blue:"#6FADEB",amber:"#E7B56D",violet:"#A88AE8",coral:"#EA887E"})[color]||"#38BFA5"}
 function challengeDemoHidden(){try{return localStorage.getItem(CHALLENGE_DEMO_KEY)==="1"}catch{return false}}
 function hideChallengeDemo(){try{localStorage.setItem(CHALLENGE_DEMO_KEY,"1")}catch{}}
@@ -710,11 +733,11 @@ function bindChallengeQuickActions(){
   event.preventDefault();event.stopPropagation();if(button.disabled)return;
   const ch=db.challenges?.find(item=>item.id===button.dataset.challengeQuick),date=button.dataset.challengeQuickDate||today(),selectedStatus=button.dataset.challengeStatus;
   if(!challengeCanQuickMark(ch,date)||!["done","missed","skipped"].includes(selectedStatus))return;
-  const current=getChallengeEntry(ch,date),next=current.status===selectedStatus?"pending":selectedStatus;
+  const previousPercentage=challengeStats(ch).percentage??0,current=getChallengeEntry(ch,date),next=current.status===selectedStatus?"pending":selectedStatus;
   const group=button.closest(".challenge-status-actions");
   if(group)group.querySelectorAll("button").forEach(item=>item.disabled=true);
   const saved=await persistChallengeEntry(ch,date,next,current.note||"");
-  if(saved)render();else if(group)group.querySelectorAll("button").forEach(item=>item.disabled=false);
+  if(saved){render();if(next==="done"){const latest=db.challenges?.find(item=>item.id===ch.id)||ch;showChallengeMilestone(latest,previousPercentage)}}else if(group)group.querySelectorAll("button").forEach(item=>item.disabled=false);
  });
  app.querySelectorAll("[data-challenge-open-from-day]").forEach(button=>button.onclick=()=>{
   selectedChallengeId=button.dataset.challengeOpenFromDay;challengeCalendarExpanded=false;screen="challenge";render();
@@ -1069,10 +1092,10 @@ function openChallengeDay(ch,date){
  el.querySelector("[data-challenge-day-close]").onclick=()=>el.remove();
  button.onclick=async()=>{
   if(!statusField.value)return;
-  const status=statusField.value,note=el.querySelector("#challenge-day-note").value.trim();
+  const status=statusField.value,note=el.querySelector("#challenge-day-note").value.trim(),previousPercentage=challengeStats(ch).percentage??0;
   button.disabled=true;button.textContent="Сохраняем…";
   const ok=await persistChallengeEntry(ch,date,status,note);
-  if(ok){el.remove();renderChallengeDetail(ch);const tile=app.querySelector('[data-challenge-day="'+date+'"]');if(tile&&status==="done"){tile.classList.remove("celebrate");void tile.offsetWidth;tile.classList.add("celebrate")}}
+  if(ok){el.remove();renderChallengeDetail(ch);const tile=app.querySelector('[data-challenge-day="'+date+'"]');if(tile&&status==="done"){tile.classList.remove("celebrate");void tile.offsetWidth;tile.classList.add("celebrate");showChallengeMilestone(ch,previousPercentage)}}
   else{error.textContent="Не удалось сохранить запись. Данные не изменены. Проверь хранилище и повтори попытку.";error.hidden=false;button.disabled=false;button.textContent="Повторить сохранение"}
  };
 }
