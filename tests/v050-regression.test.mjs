@@ -56,6 +56,7 @@ test("metric editor explains value types, conditionally shows settings and rende
   assert.ok(app.includes('unitWrap.hidden=!["number","scale"].includes(type.value)'));
   assert.ok(css.includes('.metric-editor-field[hidden]{display:none!important}'));
   assert.ok(css.includes('.metric-preview-card-wide+.metric-preview-empty-slot{display:none}'));
+  assert.ok(css.includes(".metric-layout-diagram-compact i:last-child{border-style:dashed;background:transparent;opacity:.45}"));
 });
 
 test("challenge date shift preserves entries across an overlapping year boundary", () => {
