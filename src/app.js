@@ -1677,7 +1677,7 @@ function bindWallpaperSettings(){
  refresh();
 }
 
-function metricTypeLabel(type){return({number:"Число",duration:"Продолжительность",interval:"Интервал времени",choice:"Выбор из списка",checkbox:"Отметка",scale:"Шкала 1–10",text:"Текст",reading:"Чтение",prayers:"Пять отметок"})[type]||"Число"}
+function metricTypeLabel(type){return({number:"Количество",duration:"Продолжительность",interval:"Начало и конец",choice:"Выбор из вариантов",checkbox:"Отметка",scale:"Оценка 1–10",text:"Текст",reading:"Чтение",prayers:"Пять отметок"})[type]||"Количество"}
 function metricDefinitionSummary(item){
  if(item.type==="reading")return item.mode==="both"?"Страницы и минуты":item.mode==="time"?"Время в минутах":"Количество страниц";
  if(item.type==="duration")return item.durationFormat==="hoursMinutes"?"Часы и минуты":"Минуты";
