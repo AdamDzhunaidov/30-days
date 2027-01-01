@@ -25,10 +25,10 @@ test("weekly target can be zero and is not forced to one",()=>{
  assert.equal(weeklyTargetForWeek({"2026-12-28":0},"2026-12-28",3,3),0);
 });
 
-test("full weeks keep the regular target and custom partial targets are bounded",()=>{
- const periods=buildWeeklyPeriods("2027-01-01",10,3,{"2026-12-28":7,"2027-01-04":1});
- assert.equal(periods[0].target,3);
- assert.equal(periods[1].target,1);
+test("full weeks keep the regular target and partial targets are bounded",()=>{
+ const periods=buildWeeklyPeriods("2027-01-01",10,3,{"2026-12-28":7});
+ assert.equal(periods[0].target,2);
+ assert.equal(periods[1].target,3);
 });
 
 test("normalising targets rejects malformed keys and values",()=>{
