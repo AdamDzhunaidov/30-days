@@ -1171,3 +1171,5 @@ html,body,#app,.shell{touch-action:pan-y}
 .challenge-card-v2.is-dragging{touch-action:none;user-select:none;-webkit-user-select:none}
 .challenge-card-v2 .challenge-card-main:focus-visible,.challenge-status-action:focus-visible,.challenge-quick-open:focus-visible{outline:2px solid var(--challenge-accent,var(--accent));outline-offset:3px}
 .challenge-status-action:focus-visible{z-index:1}
+
+.challenge-sort-hint{margin:5px 0 10px;color:var(--muted);font-size:10px;line-height:1.35}
