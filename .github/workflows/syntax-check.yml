@@ -19,5 +19,6 @@ jobs:
           node --check src/metric-grid.mjs
           node --check src/challenge-timeline.mjs
           node --check src/challenge-weekly-targets.mjs
+          node --check src/challenge-stats.mjs
       - name: Run regression tests
         run: node --test tests/*.test.mjs
