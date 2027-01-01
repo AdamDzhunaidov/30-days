@@ -686,40 +686,115 @@ function challengeCanQuickMark(ch,date=today()){
  if(!ch||["archived","completed","paused"].includes(ch.status)||date>today())return false;
  return challengeInRange(ch,date);
 }
+
+function challengeQuickStatusButtons(ch,date,compact=false){
+ const entry=getChallengeEntry(ch,date),statuses=[{value:"done",icon:"✓",label:"Выполнено"},{value:"missed",icon:"×",label:"Не выполнено"},{value:"skipped",icon:"−",label:"Пропущено"}];
+ return '<div class="challenge-status-actions '+(compact?"is-compact":"")+'" role="group" aria-label="Результат челленджа">'+statuses.map(item=>'<button type="button" class="challenge-status-action is-'+item.value+(entry.status===item.value?" is-selected":"")+'" data-challenge-quick="'+esc(ch.id)+'" data-challenge-quick-date="'+esc(date)+'" data-challenge-status="'+item.value+'" aria-label="'+item.label+': '+esc(ch.name)+'" aria-pressed="'+(entry.status===item.value)+'" title="'+item.label+'"><span aria-hidden="true">'+item.icon+'</span><span class="sr-only">'+item.label+'</span></button>').join("")+'</div>';
+}
 function challengeQuickActionMarkup(ch,date=today(),compact=false){
  if(!challengeCanQuickMark(ch,date))return"";
- const entry=getChallengeEntry(ch,date),done=entry.status==="done";
- return '<button type="button" class="challenge-quick-mark '+(done?"is-done":"")+(compact?" is-compact":"")+'" data-challenge-quick="'+esc(ch.id)+'" data-challenge-quick-date="'+esc(date)+'" aria-label="'+(done?"Отменить отметку: ":"Отметить выполненным: ")+esc(ch.name)+'" aria-pressed="'+String(done)+'"><span aria-hidden="true">'+(done?"✓":"○")+'</span><small>'+(done?"Готово":"Отметить")+'</small></button>';
+ return challengeQuickStatusButtons(ch,date,compact);
 }
 function dailyChallengeActionsMarkup(date){
- if(date>today())return"";
- const list=(db.challenges||[]).filter(ch=>challengeCanQuickMark(ch,date));
+ if(date>today()||db.challengeSettings?.showInPlanner===false)return"";
+ const list=(db.challenges||[]).filter(ch=>challengeCanQuickMark(ch,date)).sort((a,b)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0));
  if(!list.length)return"";
+ const completed=list.filter(ch=>getChallengeEntry(ch,date).status==="done").length;
  const heading=date===today()?"Челленджи сегодня":"Челленджи · "+fmt(date,{day:"numeric",month:"long"});
- return '<section class="panel challenge-quick-panel"><div class="challenge-quick-heading"><div><h2>'+heading+'</h2><p>Быстрая отметка без открытия календаря.</p></div><span>'+list.filter(ch=>getChallengeEntry(ch,date).status==="done").length+'/'+list.length+'</span></div><div class="challenge-quick-list">'+list.map(ch=>{
-  const linked=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null;
-  return '<div class="challenge-quick-row"><span class="challenge-quick-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-quick-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(linked?"Общий учёт с привычкой":habitScheduleText(ch.schedule))+'</small></span>'+challengeQuickActionMarkup(ch,date)+'</div>';
+ return '<section class="panel challenge-quick-panel"><div class="challenge-quick-heading"><div><h2>'+heading+'</h2><p>Быстрая отметка без открытия календаря.</p></div><strong class="challenge-quick-count">'+completed+' / '+list.length+'</strong></div><div class="challenge-quick-list">'+list.map(ch=>{
+  const schedule=challengeScheduleForDate(ch,date),linked=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+  return '<div class="challenge-quick-row"><button type="button" class="challenge-quick-open" data-challenge-open-from-day="'+esc(ch.id)+'" aria-label="Открыть челлендж '+esc(ch.name)+'"><span class="challenge-quick-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-quick-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(linked?"Общий учёт с привычкой":habitScheduleText(schedule))+'</small></span></button>'+challengeQuickActionMarkup(ch,date)+'</div>';
  }).join("")+'</div></section>';
 }
 function bindChallengeQuickActions(){
  app.querySelectorAll("[data-challenge-quick]").forEach(button=>button.onclick=async event=>{
   event.preventDefault();event.stopPropagation();if(button.disabled)return;
-  const ch=db.challenges?.find(item=>item.id===button.dataset.challengeQuick),date=button.dataset.challengeQuickDate||today();
-  if(!challengeCanQuickMark(ch,date))return;
-  const current=getChallengeEntry(ch,date),next=current.status==="done"?"pending":"done";
-  button.disabled=true;
+  const ch=db.challenges?.find(item=>item.id===button.dataset.challengeQuick),date=button.dataset.challengeQuickDate||today(),selectedStatus=button.dataset.challengeStatus;
+  if(!challengeCanQuickMark(ch,date)||!["done","missed","skipped"].includes(selectedStatus))return;
+  const current=getChallengeEntry(ch,date),next=current.status===selectedStatus?"pending":selectedStatus;
+  const group=button.closest(".challenge-status-actions");
+  if(group)group.querySelectorAll("button").forEach(item=>item.disabled=true);
   const saved=await persistChallengeEntry(ch,date,next,current.note||"");
-  if(saved)render();else button.disabled=false;
+  if(saved)render();else if(group)group.querySelectorAll("button").forEach(item=>item.disabled=false);
+ });
+ app.querySelectorAll("[data-challenge-open-from-day]").forEach(button=>button.onclick=()=>{
+  selectedChallengeId=button.dataset.challengeOpenFromDay;challengeCalendarExpanded=false;screen="challenge";render();
  });
 }
-function challengeCard(ch){
- const stats=challengeStats(ch),end=challengeEffectiveEndDate(ch),state=challengeStateLabel(ch),progress=stats.percentage===null?0:stats.percentage,ratio=stats.total?stats.done+" из "+stats.total:"Пока нет отметок";
- const schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate),quick=challengeQuickActionMarkup(ch,today(),true);
- return '<article class="challenge-card" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><button class="challenge-card-main" data-challenge-open="'+esc(ch.id)+'"><span class="challenge-card-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-card-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(state)+' · '+esc(habitScheduleText(schedule))+'</small><small>'+fmt(ch.startDate,{day:"numeric",month:"short"})+' — '+fmt(end,{day:"numeric",month:"short",year:"numeric"})+'</small></span><span class="challenge-card-progress"><strong>'+(stats.percentage===null?"—":stats.percentage+"%")+'</strong><small>'+esc(ratio)+'</small></span></button><div class="challenge-card-track"><i style="width:'+progress+'%"></i></div><div class="challenge-card-footer"><span>'+stats.pending+' осталось</span><div class="challenge-card-actions">'+quick+'<button type="button" class="mini" data-challenge-menu="'+esc(ch.id)+'" aria-label="Действия с челленджем">⋯</button></div></div></article>';
+function challengeWeeklyHistoryMarkup(ch){
+ const currentMonday=weekStart(today()),weeks=[];
+ for(let offset=-4;offset<=0;offset++){
+  const from=shift(currentMonday,offset*7),to=shift(from,6);
+  if(to<ch.startDate||from>challengeEffectiveEndDate(ch))continue;
+  const stats=challengeRangeStats(ch,from,to),percent=stats.total?Math.round(Math.min(stats.creditedDone,stats.total)/stats.total*100):0;
+  weeks.push({from,to,stats,percent});
+ }
+ if(!weeks.length)return '<p class="subtle">Недельная динамика появится после начала челленджа.</p>';
+ return '<div class="challenge-week-history">'+weeks.map(item=>'<div class="challenge-week-history-row"><div class="challenge-week-history-copy"><strong>'+(item.from===currentMonday?"Эта неделя":fmt(item.from,{day:"numeric",month:"short"}))+'</strong><small>'+item.stats.creditedDone+'/'+item.stats.total+' выполнено</small></div><div class="challenge-week-history-track"><i style="width:'+item.percent+'%"></i></div><b>'+item.percent+'%</b></div>').join("")+'</div>';
 }
+function challengeRulesMarkup(ch){
+ const description=challengeDescription(ch);
+ if(!description)return"";
+ const isLong=description.length>190||description.split("\n").length>3;
+ if(!isLong)return '<section class="challenge-rules challenge-rules-short"><strong>Правила челленджа</strong><p>'+esc(description)+'</p></section>';
+ return '<details class="challenge-rules"><summary><span><strong>Правила челленджа</strong><small>Длинное описание свёрнуто, чтобы не мешать календарю</small></span><b>Показать полностью⌄</b></summary><p>'+esc(description)+'</p></details>';
+}
+
+
+function challengeCard(ch){
+ const stats=challengeStats(ch),end=challengeEffectiveEndDate(ch),state=challengeStateLabel(ch),progress=stats.percentage===null?0:stats.percentage,ratio=stats.total?stats.creditedDone+" из "+stats.total:"План не рассчитан";
+ const schedule=challengeScheduleForDate(ch,today()>=ch.startDate?today():ch.startDate),quick=challengeQuickActionMarkup(ch,today(),true);
+ return '<article class="challenge-card challenge-card-v2" data-challenge-sort-card="'+esc(ch.id)+'" style="--challenge-accent:'+challengeColorValue(ch.color)+'"><button class="challenge-card-main" data-challenge-open="'+esc(ch.id)+'"><span class="challenge-card-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-card-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(state)+' · '+esc(habitScheduleText(schedule))+'</small><small>'+fmt(ch.startDate,{day:"numeric",month:"short"})+' — '+fmt(end,{day:"numeric",month:"short",year:"numeric"})+'</small></span><span class="challenge-card-progress"><strong>'+(stats.percentage===null?"—":stats.percentage+"%")+'</strong><small>'+esc(ratio)+'</small></span></button><div class="challenge-card-track"><i style="width:'+progress+'%"></i></div><div class="challenge-card-footer"><span>'+(stats.remaining===0?"Цель достигнута":"Осталось "+stats.remaining)+'</span><div class="challenge-card-actions">'+quick+'<button type="button" class="mini" data-challenge-menu="'+esc(ch.id)+'" aria-label="Действия с челленджем" title="Действия">⋯</button></div></div></article>';
+}
+function moveChallengeOrder(challengeId,direction){
+ const active=db.challenges.filter(ch=>!["archived","completed"].includes(ch.status)&&!challengeIsExpired(ch)).sort((a,b)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0));
+ const index=active.findIndex(ch=>ch.id===challengeId),target=index+direction;
+ if(index<0||target<0||target>=active.length)return Promise.resolve(false);
+ [active[index],active[target]]=[active[target],active[index]];
+ const previous=active.map(ch=>({id:ch.id,sortOrder:ch.sortOrder}));
+ active.forEach((ch,order)=>{ch.sortOrder=order});
+ return save(true).then(()=>{renderChallenge();return true}).catch(error=>{
+  previous.forEach(item=>{const ch=db.challenges.find(entry=>entry.id===item.id);if(ch)ch.sortOrder=item.sortOrder});
+  console.error(error);alert("Не удалось сохранить порядок челленджей. Прежний порядок восстановлен.");renderChallenge();return false;
+ });
+}
+function bindChallengeSorting(){
+ const list=app.querySelector("#challenge-active-list");if(!list)return;
+ let timer=null,dragged=null,startY=0,pointerId=null;
+ const clearTimer=()=>{if(timer!==null){clearTimeout(timer);timer=null}};
+ list.addEventListener("pointerdown",event=>{
+  const card=event.target.closest("[data-challenge-sort-card]");
+  if(!card||event.button!==0||event.target.closest(".challenge-card-actions,.challenge-status-actions"))return;
+  startY=event.clientY;pointerId=event.pointerId;clearTimer();
+  timer=setTimeout(()=>{
+   dragged=card;dragged.classList.add("is-dragging");
+   try{dragged.setPointerCapture(pointerId)}catch{}
+  },430);
+ });
+ list.addEventListener("pointermove",event=>{
+  if(!dragged){if(timer!==null&&Math.abs(event.clientY-startY)>10)clearTimer();return}
+  event.preventDefault();
+  const cards=[...list.querySelectorAll("[data-challenge-sort-card]")].filter(card=>card!==dragged);
+  const before=cards.find(card=>event.clientY<card.getBoundingClientRect().top+card.getBoundingClientRect().height/2);
+  if(before)list.insertBefore(dragged,before);else list.appendChild(dragged);
+ });
+ const finish=async()=>{
+  clearTimer();
+  if(!dragged)return;
+  const card=dragged;dragged=null;card.classList.remove("is-dragging");card.dataset.justDragged="1";
+  setTimeout(()=>{delete card.dataset.justDragged},700);
+  const order=[...list.querySelectorAll("[data-challenge-sort-card]")].map(item=>item.dataset.challengeSortCard),previous=db.challenges.map(ch=>({id:ch.id,sortOrder:ch.sortOrder}));
+  order.forEach((id,index)=>{const ch=db.challenges.find(item=>item.id===id);if(ch)ch.sortOrder=index});
+  try{await save(true);renderChallenge()}
+  catch(error){previous.forEach(item=>{const ch=db.challenges.find(entry=>entry.id===item.id);if(ch)ch.sortOrder=item.sortOrder});console.error(error);alert("Не удалось сохранить порядок. Прежний порядок восстановлен.");renderChallenge()}
+ };
+ list.addEventListener("pointerup",()=>{void finish()});
+ list.addEventListener("pointercancel",()=>{if(dragged)renderChallenge();clearTimer();dragged=null});
+}
+
 function renderChallenge(){
  ensureChallengeList();
- const active=db.challenges.filter(ch=>!["archived","completed"].includes(ch.status)&&!challengeIsExpired(ch));
+ const active=db.challenges.filter(ch=>!["archived","completed"].includes(ch.status)&&!challengeIsExpired(ch)).sort((a,b)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0));
  const completed=db.challenges.filter(ch=>ch.status==="completed"||challengeIsExpired(ch));
  const archived=db.challenges.filter(ch=>ch.status==="archived");
  const hasReal=db.challenges.length>0,showDemo=!hasReal&&!challengeDemoHidden();
@@ -727,15 +802,15 @@ function renderChallenge(){
  const emptyState='<section class="challenge-empty-state"><span class="challenge-empty-icon">✦</span><h2>Твоя следующая цель начинается здесь</h2><p>Выбери направление, задай срок и отмечай каждый шаг. Мы покажем, как меняется твой прогресс.</p><button class="primary" id="challenge-create-empty">＋ Создать первый челлендж</button></section>';
  app.innerHTML='<main class="shell challenge-hub">'+header("Челленджи")+
  '<section class="challenge-hub-hero"><div class="challenge-hub-kicker">ТВОИ ЦЕЛИ</div><h2>Ставь цели.<br>Двигайся вперёд.</h2><p>Превращай намерения в последовательные действия. Маленький прогресс каждый день складывается в большой результат.</p><button class="challenge-create-cta" id="challenge-create">＋ Новый челлендж</button><span class="challenge-hub-orbit orbit-one"></span><span class="challenge-hub-orbit orbit-two"></span></section>'+
- (showDemo?challengeDemoCard():active.length?'<section class="challenge-list-section"><div class="challenge-section-heading"><div><span class="challenge-section-kicker">ТВОИ ЦЕЛИ</span><h2>Активные челленджи</h2></div><span class="challenge-section-count">'+active.length+'</span></div>'+content(active)+'</section>':!hasReal?emptyState:'<section class="challenge-empty-state compact"><span class="challenge-empty-icon">✦</span><h2>Время для новой цели</h2><p>Создай следующий челлендж и продолжай свой путь.</p><button class="primary" id="challenge-create-empty">＋ Создать челлендж</button></section>')+
+ (showDemo?challengeDemoCard():active.length?'<section class="challenge-list-section"><div class="challenge-section-heading"><div><span class="challenge-section-kicker">ТВОИ ЦЕЛИ</span><h2>Активные челленджи</h2></div><span class="challenge-section-count">'+active.length+'</span></div><div class="challenge-active-list" id="challenge-active-list">'+content(active)+'</div></section>':!hasReal?emptyState:'<section class="challenge-empty-state compact"><span class="challenge-empty-icon">✦</span><h2>Время для новой цели</h2><p>Создай следующий челлендж и продолжай свой путь.</p><button class="primary" id="challenge-create-empty">＋ Создать челлендж</button></section>')+
  (completed.length?'<section class="challenge-list-section"><div class="challenge-section-heading"><div><span class="challenge-section-kicker">РЕЗУЛЬТАТЫ</span><h2>Завершённые</h2></div><span class="challenge-section-count">'+completed.length+'</span></div>'+content(completed)+'</section>':'')+
  (archived.length?'<section class="challenge-list-section"><details class="challenge-archive"><summary><span>Архив</span><span class="challenge-section-count">'+archived.length+'</span></summary>'+content(archived)+'</details></section>':'')+nav()+'</main>';
- bindChallengeQuickActions();
+ bindChallengeQuickActions();bindChallengeSorting();
  app.querySelector("#challenge-create").onclick=()=>openChallengeEditor(null);
  app.querySelector("#challenge-create-empty")?.addEventListener("click",()=>openChallengeEditor(null));
  app.querySelector("[data-challenge-demo-open]")?.addEventListener("click",openChallengeDemoPreview);
  app.querySelector("[data-challenge-demo-dismiss]")?.addEventListener("click",()=>{hideChallengeDemo();renderChallenge()});
- app.querySelectorAll("[data-challenge-open]").forEach(button=>button.onclick=()=>{selectedChallengeId=button.dataset.challengeOpen;challengeCalendarExpanded=false;screen="challenge";render()});
+ app.querySelectorAll("[data-challenge-open]").forEach(button=>button.onclick=()=>{if(button.closest("[data-challenge-sort-card]")?.dataset.justDragged==="1")return;selectedChallengeId=button.dataset.challengeOpen;challengeCalendarExpanded=false;screen="challenge";render()});
  app.querySelectorAll("[data-challenge-edit]").forEach(button=>button.onclick=()=>openChallengeEditor(button.dataset.challengeEdit));
  app.querySelectorAll("[data-challenge-menu]").forEach(button=>button.onclick=()=>{
   const challenge=db.challenges.find(item=>item.id===button.dataset.challengeMenu);if(!challenge)return;
