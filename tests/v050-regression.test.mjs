@@ -4,14 +4,14 @@ import { readFileSync } from "node:fs";
 import { computeMetricGridPlacements, metricGridSpan } from "../src/metric-grid.mjs";
 import { shiftChallengeTimelineData } from "../src/challenge-timeline.mjs";
 
-test("metric formats map to the three agreed grid sizes", () => {
+test("metric formats expose only compact and wide cards; legacy expanded maps to wide", () => {
   assert.deepEqual(metricGridSpan("compact"), { columns: 1, rows: 1 });
   assert.deepEqual(metricGridSpan("wide"), { columns: 2, rows: 1 });
-  assert.deepEqual(metricGridSpan("expanded"), { columns: 2, rows: 2 });
+  assert.deepEqual(metricGridSpan("expanded"), { columns: 2, rows: 1 });
   assert.deepEqual(metricGridSpan("unknown"), { columns: 1, rows: 1 });
 });
 
-test("metric grid packs compact, wide and expanded cards without overlap", () => {
+test("metric grid packs compact, wide and legacy expanded cards without overlap", () => {
   const cards = [
     { id: "calories", layout: "compact" },
     { id: "sleep", layout: "expanded" },
@@ -29,6 +29,31 @@ test("metric grid packs compact, wide and expanded cards without overlap", () =>
       assert.equal(overlap, false, a.id + " overlaps " + b.id);
     }
   }
+});
+
+test("daily metrics default to sleep, prayers and energy while other standards are library presets", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes('{id:"sleep",title:"Сон",icon:"🌙",color:"violet",type:"interval",layout:"wide",visible:true,standard:true,glance:true}'));
+  assert.ok(app.includes('{id:"prayers",title:"Намазы",icon:"🤲",color:"green",type:"prayers",layout:"wide",visible:true,standard:true,glance:true}'));
+  assert.ok(app.includes('{id:"energy",title:"Энергия и настроение",icon:"✨",color:"amber",type:"scale",unit:"/10",layout:"wide",visible:true,standard:true,glance:true}'));
+  assert.ok(app.includes('const primaryIds=new Set(["sleep","prayers","energy"])'));
+  assert.ok(app.includes('data-metric-template-add'));
+  assert.ok(app.includes('item.visible=primaryIds.has(item.id)'));
+  assert.ok(!app.includes('data-metric-layout="expanded"'));
+  assert.ok(!app.includes('>Расширенная · 4 ячейки</option>'));
+});
+
+test("metric editor explains value types, conditionally shows settings and renders a live preview", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  assert.ok(app.includes('Что будем записывать?'));
+  assert.ok(app.includes('Начало и конец'));
+  assert.ok(app.includes('Создаёшь собственный список ответов и выбираешь один.'));
+  assert.ok(app.includes('metric-editor-preview'));
+  assert.ok(app.includes('function renderPreview()'));
+  assert.ok(app.includes('unitWrap.hidden=!["number","scale"].includes(type.value)'));
+  assert.ok(css.includes('.metric-editor-field[hidden]{display:none!important}'));
+  assert.ok(css.includes('.metric-preview-card-wide+.metric-preview-empty-slot{display:none}'));
 });
 
 test("challenge date shift preserves entries across an overlapping year boundary", () => {
