@@ -722,8 +722,8 @@ function dailyChallengeActionsMarkup(date){
  const list=(db.challenges||[]).filter(ch=>challengeCanQuickMark(ch,date)).sort((a,b)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0));
  if(!list.length)return"";
  const completed=list.filter(ch=>getChallengeEntry(ch,date).status==="done").length;
- const heading=date===today()?"Челленджи сегодня":"Челленджи · "+fmt(date,{day:"numeric",month:"long"});
- return '<section class="panel challenge-quick-panel"><div class="challenge-quick-heading"><div><h2>'+heading+'</h2><p>Быстрая отметка без открытия календаря.</p></div><strong class="challenge-quick-count">'+completed+' / '+list.length+'</strong></div><div class="challenge-quick-list">'+list.map(ch=>{
+ const heading=date===today()?"Челленджи сегодня":"Челленджи · "+fmt(date,{day:"numeric",month:"long"}),subheading=date===today()?"Выполнено сегодня":"Результаты за выбранную дату";
+ return '<section class="panel challenge-quick-panel"><div class="challenge-quick-heading"><div><h2>'+heading+'</h2><p>'+subheading+'</p></div><strong class="challenge-quick-count">'+completed+' / '+list.length+'</strong></div><div class="challenge-quick-list">'+list.map(ch=>{
   const schedule=challengeScheduleForDate(ch,date),linked=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null;
   return '<div class="challenge-quick-row"><button type="button" class="challenge-quick-open" data-challenge-open-from-day="'+esc(ch.id)+'" aria-label="Открыть челлендж '+esc(ch.name)+'"><span class="challenge-quick-icon">'+esc(ch.icon||"🎯")+'</span><span class="challenge-quick-copy"><strong>'+esc(ch.name)+'</strong><small>'+esc(linked?"Общий учёт с привычкой":habitScheduleText(schedule))+'</small></span></button>'+challengeQuickActionMarkup(ch,date)+'</div>';
  }).join("")+'</div></section>';
