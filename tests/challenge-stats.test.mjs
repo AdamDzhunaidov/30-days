@@ -72,3 +72,27 @@ test("partial weekly override is preserved and bounded by the current weekly tar
  const stats=run({startDate:"2027-01-01",endDate:"2027-01-03",asOf:"2027-01-03",schedule:()=>weeklySchedule,weeklyTargets:{"2026-12-28":2}});
  assert.equal(stats.total,2);
 });
+
+test("weekly-to-weekly schedule changes combine partial quotas only once per calendar week",()=>{
+ const history=[{fromDate:"2027-01-04",schedule:{type:"weekly",timesPerWeek:3}},{fromDate:"2027-01-06",schedule:{type:"weekly",timesPerWeek:1}}];
+ const schedule=date=>history.filter(item=>item.fromDate<=date).at(-1).schedule;
+ const stats=run({startDate:"2027-01-04",endDate:"2027-01-10",asOf:"2027-01-10",schedule,records:{
+  "2027-01-04":{status:"done"},"2027-01-05":{status:"done"},"2027-01-06":{status:"done"}
+ }});
+ assert.equal(stats.total,2);
+ assert.equal(stats.done,3);
+ assert.equal(stats.creditedDone,2);
+ assert.equal(stats.extra,1);
+ assert.equal(stats.percentage,100);
+});
+
+test("weekday-to-weekly schedule changes count prior selected days plus the prorated new weekly goal",()=>{
+ const history=[{fromDate:"2027-01-04",schedule:weekdaySchedule},{fromDate:"2027-01-06",schedule:weeklySchedule}];
+ const schedule=date=>history.filter(item=>item.fromDate<=date).at(-1).schedule;
+ const stats=run({startDate:"2027-01-04",endDate:"2027-01-10",asOf:"2027-01-10",schedule,records:{
+  "2027-01-04":{status:"done"},"2027-01-06":{status:"done"},"2027-01-08":{status:"done"}
+ }});
+ assert.equal(stats.total,4);
+ assert.equal(stats.done,3);
+ assert.equal(stats.creditedDone,3);
+});
