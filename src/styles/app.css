@@ -1192,3 +1192,6 @@ html,body,#app,.shell{touch-action:pan-y}
 .challenge-detail-quick .challenge-status-actions{gap:7px}
 .challenge-detail-quick .challenge-status-action{width:37px;height:37px;border-radius:12px;font-size:18px}
 @media(max-width:380px){.challenge-detail-quick{align-items:flex-start;flex-direction:column}.challenge-detail-quick .challenge-status-actions{align-self:flex-end}}
+
+.challenge-rules>summary>b::after{content:"⌄";display:inline-block;margin-left:5px;transition:transform .18s ease}
+.challenge-rules[open]>summary>b::after{transform:rotate(180deg)}
