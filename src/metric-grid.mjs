@@ -1,6 +1,6 @@
 export function metricGridSpan(layout) {
-  if (layout === "wide") return { columns: 2, rows: 1 };
-  if (layout === "expanded") return { columns: 2, rows: 2 };
+  // Legacy expanded cards are rendered as ordinary wide cards after migration.
+  if (layout === "wide" || layout === "expanded") return { columns: 2, rows: 1 };
   return { columns: 1, rows: 1 };
 }
 
