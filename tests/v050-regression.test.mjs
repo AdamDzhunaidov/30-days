@@ -119,9 +119,14 @@ test("challenge quick actions use the same persistent entry path as the habit li
   assert.ok(app.includes("function challengeCanQuickMark("));
   assert.ok(app.includes("function dailyChallengeActionsMarkup("));
   assert.ok(app.includes("function bindChallengeQuickActions("));
-  assert.ok(app.includes('persistChallengeEntry(ch,date,next,current.note||"")'));
+  assert.ok(app.includes("const current=getChallengeEntry(ch,date),selectedStatus=button.dataset.challengeStatus;"));
+  assert.ok(app.includes('current.status===selectedStatus?"pending":selectedStatus'));
+  assert.ok(app.includes('data-challenge-status="'+item.value+'"'));
   assert.ok(app.includes("return persistHabitEntry(date,ch.linkedHabitId,status,cleanNote)"));
   assert.ok(app.includes("challengeQuickActionMarkup(ch,today(),true)"));
+  assert.ok(app.includes("function challengeQuickStatusButtons("));
+  assert.ok(app.includes("function bindChallengeSorting("));
+  assert.ok(app.includes("data-challenge-sort-card"));
   assert.ok(app.includes("dailyChallengeActionsMarkup(selectedDate)"));
 });
 
@@ -141,6 +146,10 @@ test("task time picker markup remains valid and analytics stays connected", () =
   assert.ok(app.includes("function editDayTask(sid,id)"));
   assert.ok(app.includes("function analyticsChallengePanel()"));
   assert.ok(app.includes("analyticsChallengePanel()"));
+  assert.ok(app.includes("calculateChallengeStats("));
+  assert.ok(app.includes("weeklyTargets,sortOrder"));
+  assert.ok(app.includes("challengeRulesMarkup(ch)"));
+  assert.ok(app.includes("challenges-in-planner"));
 });
 
 
@@ -160,9 +169,9 @@ test("metric drag is started only from an explicit handle and preserves native p
 test("mobile asset versions and service worker shell cache are advanced together", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-  assert.ok(html.includes("./src/app.js?v=69"));
-  assert.ok(html.includes("./src/styles/app.css?v=56"));
-  assert.ok(sw.includes("30-days-shell-v75"));
-  assert.ok(sw.includes("./src/app.js?v=69"));
-  assert.ok(sw.includes("./src/styles/app.css?v=56"));
+  assert.ok(html.includes("./src/app.js?v=70"));
+  assert.ok(html.includes("./src/styles/app.css?v=57"));
+  assert.ok(sw.includes("30-days-shell-v76"));
+  assert.ok(sw.includes("./src/app.js?v=70"));
+  assert.ok(sw.includes("./src/styles/app.css?v=57"));
 });
