@@ -55,7 +55,7 @@ test("schedule changes apply immediately and old dates keep their previous sched
  const history=[{fromDate:"2027-01-01",schedule:weeklySchedule},{fromDate:"2027-01-03",schedule:weekdaySchedule}];
  const schedule=date=>history.filter(item=>item.fromDate<=date).at(-1).schedule;
  const stats=run({startDate:"2027-01-01",endDate:"2027-01-07",asOf:"2027-01-07",schedule,records:{
-  "2027-01-02":{status:"done"},"2027-01-03":{status:"done"},"2027-01-04":{status:"done"},"2027-01-05":{status:"done"}
+  "2027-01-02":{status:"done"},"2027-01-03":{status:"done"},"2027-01-04":{status:"done"},"2027-01-05":{status:"done"},"2027-01-06":{status:"missed"}
  }});
  assert.equal(stats.total,3);
  assert.equal(stats.done,2);
