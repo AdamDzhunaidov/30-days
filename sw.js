@@ -1,5 +1,5 @@
-const CACHE="30-days-shell-v79";
-const FILES=["./","./index.html","./manifest.json?v=5","./manifest.json","./src/app.js?v=73","./src/styles/app.css?v=60","./src/metric-grid.mjs","./src/challenge-timeline.mjs","./src/challenge-weekly-targets.mjs","./src/challenge-stats.mjs","./assets/icons/icon-180-v5.png"];
+const CACHE="30-days-shell-v80";
+const FILES=["./","./index.html","./manifest.json?v=5","./manifest.json","./src/app.js?v=74","./src/styles/app.css?v=61","./src/day-close.mjs","./assets/wallpapers/mountain-lake.webp","./src/metric-grid.mjs","./src/challenge-timeline.mjs","./src/challenge-weekly-targets.mjs","./src/challenge-stats.mjs","./assets/icons/icon-180-v5.png"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(name=>name.startsWith("30-days-shell-")&&name!==CACHE).map(name=>caches.delete(name)))).then(()=>self.clients.claim())));
 self.addEventListener("fetch",event=>{
@@ -7,7 +7,7 @@ self.addEventListener("fetch",event=>{
  if(request.method!=="GET"||new URL(request.url).origin!==location.origin)return;
  const url=new URL(request.url);
  const isDocument=request.mode==="navigate";
- const isAppAsset=url.pathname.endsWith("/src/app.js")||url.pathname.endsWith("/src/styles/app.css")||url.pathname.endsWith("/src/metric-grid.mjs")||url.pathname.endsWith("/src/challenge-timeline.mjs")||url.pathname.endsWith("/src/challenge-weekly-targets.mjs")||url.pathname.endsWith("/src/challenge-stats.mjs")||url.pathname.endsWith("/index.html")||url.pathname.endsWith("/manifest.json");
+ const isAppAsset=url.pathname.endsWith("/src/app.js")||url.pathname.endsWith("/src/styles/app.css")||url.pathname.endsWith("/src/metric-grid.mjs")||url.pathname.endsWith("/src/challenge-timeline.mjs")||url.pathname.endsWith("/src/challenge-weekly-targets.mjs")||url.pathname.endsWith("/src/challenge-stats.mjs")||url.pathname.endsWith("/src/day-close.mjs")||url.pathname.endsWith("/assets/wallpapers/mountain-lake.webp")||url.pathname.endsWith("/index.html")||url.pathname.endsWith("/manifest.json");
  if(!isDocument&&!isAppAsset)return;
  event.respondWith((async()=>{
   try{
