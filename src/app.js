@@ -1,6 +1,7 @@
 import { computeMetricGridPlacements } from "./metric-grid.mjs";
 import { shiftChallengeTimelineData } from "./challenge-timeline.mjs";
 import { buildWeeklyPeriods, normaliseWeeklyTargets, weekStart, weeklyTargetForWeek } from "./challenge-weekly-targets.mjs";
+import { calculateChallengeStats } from "./challenge-stats.mjs";
 const SECTION_SEED=[{id:"morning",name:"Утро",icon:"🌅",tasks:[]},{id:"work",name:"Работа",icon:"💼",tasks:[]},{id:"personal",name:"Личное",icon:"👤",tasks:[]},{id:"activity",name:"Активность",icon:"💪",tasks:[]},{id:"growth",name:"Саморазвитие",icon:"📚",tasks:[]},{id:"evening",name:"Вечер",icon:"🌆",tasks:[]}];
 const TASK_RECOMMENDATIONS={morning:[{name:"Проснуться и встать",icon:"🌅"},{name:"Утренняя молитва или тихое время",icon:"🤲"},{name:"Заправить кровать",icon:"🛏️"},{name:"Умыться",icon:"💧"},{name:"Почистить зубы",icon:"🪥"},{name:"Принять душ",icon:"🚿"},{name:"Уход за собой",icon:"🧴"},{name:"Завтрак",icon:"🍳"},{name:"Прочитать несколько страниц",icon:"📖"},{name:"Составить план на день",icon:"📝"}],evening:[{name:"Прогулка после ужина",icon:"🚶"},{name:"Вечерний уход",icon:"🧴"},{name:"Подвести итоги дня",icon:"📓"},{name:"Подготовить вещи на завтра",icon:"🎒"},{name:"Подготовиться ко сну",icon:"🌙"}]};
 const HABIT_RECOMMENDATIONS=[{name:"Питание",icon:"🥗"},{name:"Режим сна",icon:"🌙"},{name:"Физическая активность",icon:"💪"},{name:"Контроль контента",icon:"📵"},{name:"Без вредных привычек",icon:"🌱"}];
@@ -9,7 +10,7 @@ function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0
 function fromKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d,12)}
 function shift(k,n){const d=fromKey(k);d.setDate(d.getDate()+n);return dateKey(d)}
 function monthKey(k){return k.slice(0,7)}
-const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=8;
+const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=9;
 const BACKGROUND_DB_NAME="30days-assets",BACKGROUND_PREF_KEY="30days-background-settings-v1",BACKGROUND_FALLBACK_KEY="30days-background-image-v1";
 const CHALLENGE_DEMO_KEY="30days-challenge-demo-hidden-v1";
 let db=emptyDB(),idb=null,backgroundDB=null,backgroundObjectUrl=null,backgroundSettings={mode:"none",preset:"aurora",dim:62},storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today()),selectedChallengeId=null,challengeCalendarExpanded=false;
@@ -97,7 +98,7 @@ function ensureMetricDefinitions(){
  const reading=db.metricDefinitions.find(item=>item.id==="quran");
  if(reading&&reading.title==="Чтение Корана")reading.title="Чтение";
 }
-function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},reflectionItems:defaultReflectionItems(),reflectionItemArchive:[],metricDefinitions:defaultMetricDefinitions(),metricDefinitionArchive:[],threshold:70}}
+function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],challengeSettings:{showInPlanner:true},habitEntries:{},reflectionItems:defaultReflectionItems(),reflectionItemArchive:[],metricDefinitions:defaultMetricDefinitions(),metricDefinitionArchive:[],threshold:70}}
 function isRecord(value){return !!value&&typeof value==="object"&&!Array.isArray(value)}
 
 function defaultReflectionItems(){
@@ -234,12 +235,7 @@ function scheduleForEntity(entity,date){
  for(const item of history)if(isValidDateKey(item?.fromDate)&&item.fromDate<=date)selected=item.schedule;
  return normaliseSchedule(selected||entity?.schedule);
 }
-function nextScheduleEffectiveDate(previous,next){
- const hasWeekly=normaliseSchedule(previous).type==="weekly"||normaliseSchedule(next).type==="weekly";
- if(!hasWeekly)return shift(today(),1);
- const current=fromKey(today()),mondayOffset=(current.getDay()+6)%7;
- return shift(today(),7-mondayOffset);
-}
+function nextScheduleEffectiveDate(){return today()}
 function updateScheduleHistory(entity,nextSchedule,effectiveDate){
  const current=scheduleForEntity(entity,effectiveDate);
  const history=normaliseScheduleHistory(entity.scheduleHistory,entity.startDate||today(),entity.schedule);
@@ -265,15 +261,16 @@ function syncHabitMaster(habit,remove=false){
 function normaliseChallenge(challenge,index=0){
  const source=isRecord(challenge)?challenge:{},rawRecords=isRecord(source.records)?source.records:isRecord(source.days)?source.days:{},records={};
  for(const [date,value] of Object.entries(rawRecords)){
-  if(!isRecord(value))continue;
+  if(!isRecord(value)||!isValidDateKey(date))continue;
   const oldStatus=value.status||"pending",status=["passed","success"].includes(oldStatus)?"done":["violation","failed"].includes(oldStatus)?"missed":["done","missed","skipped","pending"].includes(oldStatus)?oldStatus:"pending";
   records[date]={...value,status,note:String(value.note??value.description??""),updatedAt:value.updatedAt||null};
   delete records[date].description;
  }
  const status=["archived","paused","completed","scheduled"].includes(source.status)?source.status:"active",startDate=isValidDateKey(source.startDate)?source.startDate:today();
  const pausePeriods=Array.isArray(source.pausePeriods)?source.pausePeriods.filter(period=>isRecord(period)&&isValidDateKey(period.startDate)).map(period=>({startDate:period.startDate,endDate:isValidDateKey(period.endDate)?period.endDate:null})):[];
- const schedule=normaliseSchedule(source.schedule);
- return{id:String(source.id||("challenge-"+startDate+"-"+index)),name:String(source.name||source.title||"Мой челлендж"),title:String(source.title||source.name||"Мой челлендж"),icon:String(source.icon||""),color:["teal","blue","amber","violet","coral"].includes(source.color)?source.color:"teal",description:String(source.description||source.rules||""),startDate,durationDays:Math.max(1,Math.min(3650,Number(source.durationDays)||30)),schedule,scheduleHistory:normaliseScheduleHistory(source.scheduleHistory,startDate,schedule),linkedHabitId:source.linkedHabitId?String(source.linkedHabitId):null,status,records,pausePeriods,createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,completedAt:source.completedAt||null,archivedAt:source.archivedAt||null};
+ const schedule=normaliseSchedule(source.schedule),weeklyTargets=normaliseWeeklyTargets(source.weeklyTargets);
+ const sortOrder=Number.isFinite(Number(source.sortOrder))?Number(source.sortOrder):index;
+ return{...source,id:String(source.id||("challenge-"+startDate+"-"+index)),name:String(source.name||source.title||"Мой челлендж"),title:String(source.title||source.name||"Мой челлендж"),icon:String(source.icon||""),color:["teal","blue","amber","violet","coral"].includes(source.color)?source.color:"teal",description:String(source.description||source.rules||""),startDate,durationDays:Math.max(1,Math.min(3650,Number(source.durationDays)||30)),schedule,scheduleHistory:normaliseScheduleHistory(source.scheduleHistory,startDate,schedule),weeklyTargets,sortOrder,linkedHabitId:source.linkedHabitId?String(source.linkedHabitId):null,status,records,pausePeriods,createdAt:source.createdAt||null,updatedAt:source.updatedAt||null,completedAt:source.completedAt||null,archivedAt:source.archivedAt||null};
 }
 function migrateChallengeAndHabitData(data){
  if(!isRecord(data.days))data.days={};
@@ -342,7 +339,8 @@ const DATA_MIGRATIONS={
   for(const habit of data.habits||[])Object.assign(habit,normaliseHabit(habit));
   for(const challenge of data.challenges||[])Object.assign(challenge,normaliseChallenge(challenge));
  },
- 8(data){data.metricDefinitions=normaliseMetricDefinitions(data.metricDefinitions||defaultMetricDefinitions());if(!Array.isArray(data.metricDefinitionArchive))data.metricDefinitionArchive=[];}
+ 8(data){data.metricDefinitions=normaliseMetricDefinitions(data.metricDefinitions||defaultMetricDefinitions());if(!Array.isArray(data.metricDefinitionArchive))data.metricDefinitionArchive=[];},
+ 9(data){if(!isRecord(data.challengeSettings))data.challengeSettings={};if(typeof data.challengeSettings.showInPlanner!=="boolean")data.challengeSettings.showInPlanner=true;const list=Array.isArray(data.challenges)?data.challenges:[];data.challenges=list.map((item,index)=>normaliseChallenge(item,index));}
 };
 function migrateData(source){
  const data=isRecord(source)?JSON.parse(JSON.stringify(source)):emptyDB();
@@ -564,7 +562,7 @@ function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
 function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.50</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="plannerSettings")return renderPlannerSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
-function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));return db.challenges}
+function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));if(!isRecord(db.challengeSettings))db.challengeSettings={showInPlanner:true};if(typeof db.challengeSettings.showInPlanner!=="boolean")db.challengeSettings.showInPlanner=true;return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
 function challengeDescription(ch){return String(ch?.description||"").trim()}
 function challengeStatusLabel(status){return status==="done"||status==="passed"?"Выполнено":status==="missed"||status==="violation"?"Не выполнено":status==="skipped"?"Пропущено":"Не отмечено"}
@@ -668,50 +666,10 @@ function syncChallengeWeeklyPeriods(el){
  host.innerHTML=challengeWeeklyPeriodsMarkup(start,duration,target,previous);host.hidden=false;
 }
 function challengeStats(ch){
- const end=challengeEffectiveEndDate(ch),to=end<today()?end:today();
- let total=0,done=0,missed=0,skipped=0;
- const read=date=>{const entry=getChallengeEntry(ch,date);if(entry.status==="done")done++;else if(entry.status==="missed")missed++;else if(entry.status==="skipped")skipped++};
- const start=fromKey(ch.startDate),firstMonday=shift(ch.startDate,-((start.getDay()+6)%7));
- for(let week=firstMonday;week<=to;week=shift(week,7)){
-  const weekEnd=shift(week,6),periodStart=week>ch.startDate?week:ch.startDate,periodEnd=weekEnd<to?weekEnd:to;
-  if(periodEnd<periodStart)continue;
-  const schedule=challengeScheduleForDate(ch,periodStart);
-  if(schedule.type==="weekly"){
-   const expectedStart=ch.startDate>week?ch.startDate:week,expectedEnd=end<weekEnd?end:weekEnd;
-   let available=0;
-   for(let date=expectedStart;date<=expectedEnd;date=shift(date,1))if(!challengeIsPaused(ch,date))available++;
-   if(available){const partial=expectedStart!==week||expectedEnd!==weekEnd||challengePauseDays(ch,expectedStart,shift(expectedEnd,1))>0;total+=challengeWeeklyTarget(ch,week,schedule,available,partial)}
-   for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeScheduleForDate(ch,date).type==="weekly")read(date);
-  }else{
-   for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeDateScheduled(ch,date)){total++;read(date)}
-  }
- }
- const pending=Math.max(0,total-done-missed-skipped),remaining=Math.max(0,total-done);
- return{total,done,missed,skipped,pending,remaining,percentage:total?Math.round(Math.min(done,total)/total*100):null,endDate:end};
+ return calculateChallengeStats({startDate:ch.startDate,endDate:challengeEffectiveEndDate(ch),asOf:today(),scheduleForDate:date=>challengeScheduleForDate(ch,date),isPaused:date=>challengeIsPaused(ch,date),getEntry:date=>getChallengeEntry(ch,date),weeklyTargets:normaliseWeeklyTargets(ch.weeklyTargets)});
 }
 function challengeRangeStats(ch,rangeStart,rangeEnd){
- const challengeEnd=challengeEffectiveEndDate(ch),expectedTo=rangeEnd<challengeEnd?rangeEnd:challengeEnd,observedTo=expectedTo<today()?expectedTo:today();
- if(observedTo<rangeStart||expectedTo<ch.startDate)return{total:0,done:0,missed:0,skipped:0,pending:0,percentage:null};
- let total=0,done=0,missed=0,skipped=0;
- const read=date=>{const entry=getChallengeEntry(ch,date);if(entry.status==="done")done++;else if(entry.status==="missed")missed++;else if(entry.status==="skipped")skipped++};
- const first=fromKey(rangeStart),firstMonday=shift(rangeStart,-((first.getDay()+6)%7));
- for(let week=firstMonday;week<=observedTo;week=shift(week,7)){
-  const weekEnd=shift(week,6),starts=[week,rangeStart,ch.startDate],periodStart=starts.reduce((latest,value)=>value>latest?value:latest),periodEnd=weekEnd<expectedTo?weekEnd:expectedTo;
-  if(periodEnd<periodStart)continue;
-  const schedule=challengeScheduleForDate(ch,periodStart);
-  if(schedule.type==="weekly"){
-   let available=0;
-   for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date))available++;
-   if(available){const partial=periodStart!==week||periodEnd!==weekEnd||challengePauseDays(ch,periodStart,shift(periodEnd,1))>0;total+=challengeWeeklyTarget(ch,week,schedule,available,partial)}
-   const observedEnd=periodEnd<observedTo?periodEnd:observedTo;
-   for(let date=periodStart;date<=observedEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeScheduleForDate(ch,date).type==="weekly")read(date);
-  }else{
-   const observedEnd=periodEnd<observedTo?periodEnd:observedTo;
-   for(let date=periodStart;date<=observedEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeDateScheduled(ch,date)){total++;read(date)}
-  }
- }
- const weekly=normaliseSchedule(challengeScheduleForDate(ch,observedTo)).type==="weekly";
- return{total,done,missed,skipped,pending:Math.max(0,total-done-missed-skipped),remaining:weekly?Math.max(0,total-done):Math.max(0,total-done-missed-skipped),percentage:total?Math.round(Math.min(done,total)/total*100):null};
+ return calculateChallengeStats({startDate:ch.startDate,endDate:challengeEffectiveEndDate(ch),asOf:today(),rangeStart,rangeEnd,scheduleForDate:date=>challengeScheduleForDate(ch,date),isPaused:date=>challengeIsPaused(ch,date),getEntry:date=>getChallengeEntry(ch,date),weeklyTargets:normaliseWeeklyTargets(ch.weeklyTargets)});
 }
 function challengeColorValue(color){return({teal:"#38BFA5",blue:"#6FADEB",amber:"#E7B56D",violet:"#A88AE8",coral:"#EA887E"})[color]||"#38BFA5"}
 function challengeDemoHidden(){try{return localStorage.getItem(CHALLENGE_DEMO_KEY)==="1"}catch{return false}}
@@ -901,13 +859,14 @@ function openChallengeEditor(id,seed={}){
    nextSchedule=normaliseSchedule({type:scheduleType,weekdays:days,timesPerWeek:times});
   }
   const weeklyTargets=ch?normaliseWeeklyTargets(ch.weeklyTargets):{};
-  const scheduleChangedForTargets=!!ch&&JSON.stringify(scheduleForEntity(ch,today()))!==JSON.stringify(nextSchedule),futureTargetWeek=shift(weekStart(today()),7);
+  const scheduleEffectiveDate=startDate>today()?startDate:today(),effectiveTargetWeek=weekStart(scheduleEffectiveDate);
+  const scheduleChangedForTargets=!!ch&&JSON.stringify(scheduleForEntity(ch,scheduleEffectiveDate))!==JSON.stringify(nextSchedule);
   if(nextSchedule.type==="weekly"){
    const periods=buildWeeklyPeriods(startDate,durationDays,nextSchedule.timesPerWeek,weeklyTargets);
    const selectedPartial=new Map([...el.querySelectorAll("[data-weekly-target]")].map(input=>[input.dataset.weeklyTarget,Number(input.value)]));
    for(const period of periods){
-    if(!Object.prototype.hasOwnProperty.call(weeklyTargets,period.weekStart)||scheduleChangedForTargets&&period.weekStart>=futureTargetWeek)weeklyTargets[period.weekStart]=period.target;
-    if(period.partial&&selectedPartial.has(period.weekStart)&&(period.weekStart>=futureTargetWeek||!Object.prototype.hasOwnProperty.call(ch?.weeklyTargets||{},period.weekStart)))weeklyTargets[period.weekStart]=Math.min(nextSchedule.timesPerWeek,Math.max(0,selectedPartial.get(period.weekStart)));
+    if(!Object.prototype.hasOwnProperty.call(weeklyTargets,period.weekStart)||scheduleChangedForTargets&&period.weekStart>=effectiveTargetWeek)weeklyTargets[period.weekStart]=period.target;
+    if(period.partial&&selectedPartial.has(period.weekStart)&&(period.weekStart>=effectiveTargetWeek||!Object.prototype.hasOwnProperty.call(ch?.weeklyTargets||{},period.weekStart)))weeklyTargets[period.weekStart]=Math.min(nextSchedule.timesPerWeek,Math.max(0,selectedPartial.get(period.weekStart)));
    }
   }
   const timestamp=new Date().toISOString(),icon=iconInput.value.trim()||"🎯",description=el.querySelector("#challenge-description").value.trim(),color=colorInput.value;
@@ -973,11 +932,11 @@ function openChallengeEditor(id,seed={}){
     if(startChanged){current.startDate=startDate;}
    }
    let history=normaliseScheduleHistory(current.scheduleHistory,current.startDate,current.schedule);
-   if(scheduleChanged)history=updateScheduleHistory({...current,startDate},nextSchedule,nextScheduleEffectiveDate(oldSchedule,nextSchedule));
+   if(scheduleChanged)history=updateScheduleHistory({...current,startDate},nextSchedule,startDate>today()?startDate:today());
    Object.assign(current,{name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:history,weeklyTargets,linkedHabitId,updatedAt:timestamp});
    if(current.status==="scheduled"&&current.startDate<=today())current.status="active";
   }else{
-   const next={id:crypto.randomUUID(),name,title:name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:[{fromDate:startDate,schedule:nextSchedule}],linkedHabitId,status:startDate>today()?"scheduled":"active",records:{},weeklyTargets,pausePeriods:[],createdAt:timestamp,updatedAt:timestamp,archivedAt:null};
+   const next={id:crypto.randomUUID(),name,title:name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:[{fromDate:startDate,schedule:nextSchedule}],linkedHabitId,status:startDate>today()?"scheduled":"active",records:{},weeklyTargets,sortOrder:Math.max(-1,...(db.challenges||[]).map(item=>Number(item.sortOrder)||0))+1,pausePeriods:[],createdAt:timestamp,updatedAt:timestamp,archivedAt:null};
    db.challenges.push(next);selectedChallengeId=next.id;
   }
   saveButton.disabled=true;saveButton.textContent="Сохранение…";
@@ -1569,7 +1528,7 @@ function editHabitProfile(id){
   const times=Number(el.querySelector("#habit-times-per-week").value);
   if(type.value==="weekly"&&(!Number.isInteger(times)||times<1||times>7)){error.textContent="Укажи цель от 1 до 7 раз в неделю.";error.hidden=false;return}
   const previousHabits=JSON.parse(JSON.stringify(db.habits||[])),todayDay=db.days?.[today()],previousDefinitions=todayDay?JSON.parse(JSON.stringify(todayDay.habitDefinitions||[])):null,previousEnabled=db.habitsEnabled;
-  const idValue=habit?.id||crypto.randomUUID(),nextSchedule={type:type.value,weekdays:type.value==="weekdays"?selectedWeekdays:[],timesPerWeek:type.value==="weekly"?times:null},effectiveDate=habit?nextScheduleEffectiveDate(habit.schedule,nextSchedule):startDate,scheduleHistory=habit?updateScheduleHistory(habit,nextSchedule,effectiveDate):[{fromDate:startDate,schedule:normaliseSchedule(nextSchedule)}],next={...(habit||{}),id:idValue,name,icon:el.querySelector("#habit-profile-icon").value.trim()||"•",description:el.querySelector("#habit-profile-description").value.trim(),startDate,active,status:active?"active":"archived",schedule:normaliseSchedule(nextSchedule),scheduleHistory,createdAt:habit?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),archivedAt:active?null:(habit?.archivedAt||new Date().toISOString())};
+  const idValue=habit?.id||crypto.randomUUID(),nextSchedule={type:type.value,weekdays:type.value==="weekdays"?selectedWeekdays:[],timesPerWeek:type.value==="weekly"?times:null},effectiveDate=habit?today():startDate,scheduleHistory=habit?updateScheduleHistory(habit,nextSchedule,effectiveDate):[{fromDate:startDate,schedule:normaliseSchedule(nextSchedule)}],next={...(habit||{}),id:idValue,name,icon:el.querySelector("#habit-profile-icon").value.trim()||"•",description:el.querySelector("#habit-profile-description").value.trim(),startDate,active,status:active?"active":"archived",schedule:normaliseSchedule(nextSchedule),scheduleHistory,createdAt:habit?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),archivedAt:active?null:(habit?.archivedAt||new Date().toISOString())};
   const index=(db.habits||[]).findIndex(item=>item.id===idValue);if(index>=0)db.habits[index]=next;else db.habits.push(next);
   if(!habit&&active)db.habitsEnabled=true;syncHabitTodaySnapshot(next);
   saveButton.disabled=true;saveButton.textContent="Сохранение…";
