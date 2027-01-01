@@ -127,6 +127,8 @@ test("challenge quick actions use the same persistent entry path as the habit li
   assert.ok(app.includes("challengeQuickActionMarkup(ch,today(),true)"));
   assert.ok(app.includes("const saved=await persistChallengeEntry(ch,date,next,current.note||\"\")"));
   assert.ok(app.includes("function challengeQuickStatusButtons("));
+  assert.ok(app.includes("challenge-detail-quick"));
+  assert.ok(app.includes("bindChallengeQuickActions();bindNav();"));
   assert.ok(app.includes("function bindChallengeSorting("));
   assert.ok(app.includes("data-challenge-sort-card"));
   assert.ok(app.includes("dailyChallengeActionsMarkup(selectedDate)"));
