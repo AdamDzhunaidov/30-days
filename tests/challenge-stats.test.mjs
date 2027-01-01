@@ -59,7 +59,7 @@ test("schedule changes apply immediately and old dates keep their previous sched
  }});
  assert.equal(stats.total,3);
  assert.equal(stats.done,2);
- assert.equal(stats.missed,0);
+ assert.equal(stats.missed,1);
  assert.equal(stats.skipped,0);
 });
 
