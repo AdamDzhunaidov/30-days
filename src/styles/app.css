@@ -1037,7 +1037,7 @@ html,body,#app,.shell{touch-action:pan-y}
 /* Challenge system refresh — v0.60 */
 .sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
 .challenge-active-list{display:grid;gap:14px}
-.challenge-card-v2{position:relative;padding:15px 15px 12px;border:1px solid color-mix(in srgb,var(--challenge-accent) 32%,var(--line));border-radius:22px;background:linear-gradient(145deg,color-mix(in srgb,var(--challenge-accent) 8%,var(--panel)),var(--panel) 62%);box-shadow:0 7px 22px rgba(20,35,48,.07);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;touch-action:pan-y}
+.challenge-card-v2{position:relative;padding:15px 15px 12px;border:1px solid color-mix(in srgb,var(--challenge-accent) 32%,var(--line));border-radius:22px;background:linear-gradient(145deg,color-mix(in srgb,var(--challenge-accent) 8%,var(--panel)),var(--panel) 62%);box-shadow:0 7px 22px rgba(20,35,48,.07);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;touch-action:auto}
 .challenge-card-v2 .challenge-card-main{display:flex;align-items:center;gap:12px;width:100%;padding:0;border:0;background:transparent;color:var(--text);text-align:left}
 .challenge-card-v2 .challenge-card-icon{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:16px;background:color-mix(in srgb,var(--challenge-accent) 18%,var(--panel2));font-size:27px}
 .challenge-card-v2 .challenge-card-copy{display:grid;gap:4px;flex:1;min-width:0}
