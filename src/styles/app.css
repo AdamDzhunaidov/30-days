@@ -1026,3 +1026,5 @@ html,body,#app,.shell{touch-action:pan-y}
  .metric-layout-option{gap:7px;padding:7px}
  .metric-template-card{gap:6px;padding:7px}
 }
+
+.challenge-weekly-periods{display:grid;gap:8px;margin:12px 0 2px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}.challenge-weekly-periods-heading{display:grid;gap:4px;margin-bottom:2px}.challenge-weekly-periods-heading strong{font-size:13px}.challenge-weekly-periods-heading small,.challenge-weekly-period small{font-size:11px;line-height:1.4;color:var(--muted)}.challenge-weekly-period{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line-soft)}.challenge-weekly-period>span{display:grid;gap:3px;min-width:0}.challenge-weekly-period>span strong{font-size:12px}.challenge-weekly-period select{flex:none;min-width:94px;max-width:112px;min-height:38px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);color:var(--text);font:inherit;font-size:12px}.challenge-weekly-note{margin:10px 0 0;color:var(--muted);font-size:12px}
