@@ -156,6 +156,16 @@ test("challenge system keeps immediate schedules, complete persistence and coord
   assert.ok(css.includes(".challenge-rules[open]>summary>b::after"));
 });
 
+test("challenge milestones are shown once and only after progress increases", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  assert.ok(app.includes("function showChallengeMilestone(ch,previousPercentage)"));
+  assert.ok(app.includes('const milestones=[25,50,75,100]'));
+  assert.ok(app.includes("challenge-milestone-toast"));
+  assert.ok(app.includes("localStorage.setItem(CHALLENGE_MILESTONE_KEY"));
+  assert.ok(css.includes(".challenge-milestone-toast.is-visible"));
+});
+
 test("challenge editor explains the two tracking modes in plain language", () => {
   const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
   assert.ok(app.includes("Отдельный учёт — только в челлендже"));
