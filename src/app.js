@@ -734,9 +734,10 @@ function challengeWeeklyHistoryMarkup(ch){
 function challengeRulesMarkup(ch){
  const description=challengeDescription(ch);
  if(!description)return"";
- const isLong=description.length>190||description.split("\n").length>3;
+ const isLong=description.length>135||description.split("\n").length>2;
  if(!isLong)return '<section class="challenge-rules challenge-rules-short"><strong>Правила челленджа</strong><p>'+esc(description)+'</p></section>';
- return '<details class="challenge-rules"><summary><span><strong>Правила челленджа</strong><small>Длинное описание свёрнуто, чтобы не мешать календарю</small></span><b>Показать полностью⌄</b></summary><p>'+esc(description)+'</p></details>';
+ const preview=description.replace(/\s+/g," ").trim(),excerpt=preview.length>118?preview.slice(0,118).trimEnd()+"…":preview;
+ return '<details class="challenge-rules"><summary><span><strong>Правила челленджа</strong><small>'+esc(excerpt)+'</small></span><b>Показать полностью⌄</b></summary><p>'+esc(description)+'</p></details>';
 }
 
 
