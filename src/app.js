@@ -226,7 +226,7 @@ function normaliseScheduleHistory(history,startDate,schedule){
  const source=Array.isArray(history)?history:[],byDate=new Map();
  for(const item of source)if(isRecord(item)&&isValidDateKey(item.fromDate))byDate.set(item.fromDate,normaliseSchedule(item.schedule));
  if(!byDate.size)byDate.set(startDate,normaliseSchedule(schedule));
- if(!byDate.has(startDate)){const first=[...byDate.keys()].sort()[0];byDate.set(startDate,byDate.get(first)||normaliseSchedule(schedule))}
+ if(!byDate.has(startDate)){const keys=[...byDate.keys()].sort(),eligible=keys.filter(date=>date<=startDate),selected=eligible.length?eligible[eligible.length-1]:keys[0];byDate.set(startDate,byDate.get(selected)||normaliseSchedule(schedule))}
  return[...byDate.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([fromDate,value])=>({fromDate,schedule:value}));
 }
 function scheduleForEntity(entity,date){
