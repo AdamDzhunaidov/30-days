@@ -235,7 +235,6 @@ function scheduleForEntity(entity,date){
  for(const item of history)if(isValidDateKey(item?.fromDate)&&item.fromDate<=date)selected=item.schedule;
  return normaliseSchedule(selected||entity?.schedule);
 }
-function nextScheduleEffectiveDate(){return today()}
 function updateScheduleHistory(entity,nextSchedule,effectiveDate){
  const current=scheduleForEntity(entity,effectiveDate);
  const history=normaliseScheduleHistory(entity.scheduleHistory,entity.startDate||today(),entity.schedule);
