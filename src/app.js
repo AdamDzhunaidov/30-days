@@ -44,16 +44,16 @@ function metricDefaultColor(id){
  return({sleep:"violet",calories:"amber",protein:"coral",steps:"blue",workout:"green",screenTime:"violet",scrolling:"coral",prayers:"green",quran:"blue",energy:"amber"})[id]||"turquoise";
 }
 function defaultMetricDefinitions(){return[
- {id:"sleep",title:"Сон",icon:"🌙",color:"violet",type:"interval",visible:true,standard:true,glance:true},
- {id:"calories",title:"Калории",icon:"🔥",color:"amber",type:"number",unit:"ккал",visible:true,standard:true,glance:true},
- {id:"protein",title:"Белок",icon:"🥩",color:"coral",type:"number",unit:"г",visible:true,standard:true,glance:true},
- {id:"steps",title:"Шаги",icon:"👣",color:"blue",type:"number",unit:"шагов",visible:true,standard:true,glance:true},
- {id:"workout",title:"Активность",icon:"🏋️",color:"green",type:"choice",options:["Силовая","Кардио","Прогулка","Растяжка","Отдых"],visible:true,standard:true},
- {id:"screenTime",title:"Экранное время",icon:"⏱️",color:"violet",type:"duration",durationFormat:"hoursMinutes",visible:true,standard:true},
- {id:"scrolling",title:"Бесцельное залипание",icon:"📵",color:"coral",type:"number",unit:"мин",visible:true,standard:true},
- {id:"prayers",title:"Намазы",icon:"🤲",color:"green",type:"prayers",visible:true,standard:true},
- {id:"quran",title:"Чтение",icon:"📖",color:"blue",type:"reading",mode:"pages",unit:"стр.",durationFormat:"minutes",visible:true,standard:true},
- {id:"energy",title:"Энергия и настроение",icon:"✨",color:"amber",type:"scale",unit:"/10",visible:true,standard:true}
+ {id:"sleep",title:"Сон",icon:"🌙",color:"violet",type:"interval",layout:"wide",visible:true,standard:true,glance:true},
+ {id:"prayers",title:"Намазы",icon:"🤲",color:"green",type:"prayers",layout:"wide",visible:true,standard:true,glance:true},
+ {id:"energy",title:"Энергия и настроение",icon:"✨",color:"amber",type:"scale",unit:"/10",layout:"wide",visible:true,standard:true,glance:true},
+ {id:"steps",title:"Шаги",icon:"👣",color:"blue",type:"number",unit:"шагов",layout:"compact",visible:false,standard:true,glance:false},
+ {id:"calories",title:"Калории",icon:"🔥",color:"amber",type:"number",unit:"ккал",layout:"compact",visible:false,standard:true,glance:false},
+ {id:"protein",title:"Белок",icon:"🥩",color:"coral",type:"number",unit:"г",layout:"compact",visible:false,standard:true,glance:false},
+ {id:"workout",title:"Активность",icon:"🏋️",color:"green",type:"choice",options:["Силовая","Кардио","Прогулка","Растяжка","Отдых"],layout:"wide",visible:false,standard:true,glance:false},
+ {id:"screenTime",title:"Экранное время",icon:"⏱️",color:"violet",type:"duration",durationFormat:"hoursMinutes",layout:"compact",visible:false,standard:true,glance:false},
+ {id:"scrolling",title:"Бесцельное залипание",icon:"📵",color:"coral",type:"number",unit:"мин",layout:"compact",visible:false,standard:true,glance:false},
+ {id:"quran",title:"Чтение",icon:"📖",color:"blue",type:"reading",mode:"pages",unit:"стр.",durationFormat:"minutes",layout:"compact",visible:false,standard:true,glance:false}
 ]}
 function normaliseMetricDefinitions(items){
  const source=Array.isArray(items)?items:defaultMetricDefinitions(),seen=new Set(),allowed=["number","duration","interval","choice","checkbox","scale","text","reading","prayers"],result=[];
@@ -65,7 +65,7 @@ function normaliseMetricDefinitions(items){
   result.push({
    id,title,icon:String(raw.icon||"✦").slice(0,8),color:normaliseMetricColor(raw.color,metricDefaultColor(id)),
    type,unit:String(raw.unit||"").slice(0,20),
-   layout:["compact","wide","expanded"].includes(raw.layout)?raw.layout:(type==="interval"||type==="prayers"?"expanded":type==="choice"||id==="energy"||type==="reading"&&raw.mode==="both"?"wide":"compact"),
+   layout:raw.layout==="expanded"?"wide":(["compact","wide"].includes(raw.layout)?raw.layout:(type==="interval"||type==="prayers"||type==="choice"||id==="energy"||type==="reading"&&raw.mode==="both"?"wide":"compact")),
    mode:["pages","time","both"].includes(raw.mode)?raw.mode:"pages",
    durationFormat:raw.durationFormat==="hoursMinutes"||(type==="duration"&&id==="screenTime"&&raw.durationFormat===undefined)?"hoursMinutes":"minutes",
    options:Array.isArray(raw.options)?raw.options.map(value=>String(value).trim().slice(0,32)).filter(Boolean).slice(0,12):[],
@@ -74,7 +74,28 @@ function normaliseMetricDefinitions(items){
  }
  return result.slice(0,300);
 }
-function ensureMetricDefinitions(){db.metricDefinitions=normaliseMetricDefinitions(db.metricDefinitions);db.metricDefinitionArchive=normaliseMetricDefinitions(db.metricDefinitionArchive||[]);const reading=db.metricDefinitions.find(item=>item.id==="quran");if(reading&&reading.title==="Чтение Корана")reading.title="Чтение";}
+function ensureMetricDefinitions(){
+ db.metricDefinitions=normaliseMetricDefinitions(Array.isArray(db.metricDefinitions)?db.metricDefinitions:defaultMetricDefinitions());
+ db.metricDefinitionArchive=normaliseMetricDefinitions(db.metricDefinitionArchive||[]);
+ if(Number(db.metricLibraryVersion||0)<1){
+  const defaults=defaultMetricDefinitions(),defaultById=new Map(defaults.map(item=>[item.id,item]));
+  const primaryIds=new Set(["sleep","prayers","energy"]),existingIds=new Set(db.metricDefinitions.map(item=>item.id));
+  for(const item of db.metricDefinitions){
+   const preset=defaultById.get(item.id);
+   if(preset){
+    item.standard=true;
+    item.visible=primaryIds.has(item.id);
+    item.glance=primaryIds.has(item.id);
+    if(primaryIds.has(item.id))item.layout="wide";
+   }
+   if(item.layout==="expanded")item.layout="wide";
+  }
+  for(const preset of defaults)if(!existingIds.has(preset.id))db.metricDefinitions.push({...preset});
+  db.metricLibraryVersion=1;
+ }
+ const reading=db.metricDefinitions.find(item=>item.id==="quran");
+ if(reading&&reading.title==="Чтение Корана")reading.title="Чтение";
+}
 function emptyDB(){return{schemaVersion:CURRENT_SCHEMA_VERSION,days:{},habits:[],habitsEnabled:false,template:null,templates:[],challenges:[],habitEntries:{},reflectionItems:defaultReflectionItems(),reflectionItemArchive:[],metricDefinitions:defaultMetricDefinitions(),metricDefinitionArchive:[],threshold:70}}
 function isRecord(value){return !!value&&typeof value==="object"&&!Array.isArray(value)}
 
@@ -1206,7 +1227,7 @@ function metricDefinitionMarkup(def,d){
  else if(def.type==="scale"){const value=String(d.metrics?.[def.id]??"");markup='<div class="field metric-card metric-scale-card" style="--metric-accent:'+metricColorValue(def.color)+'"><div class="metric-card-heading"><span class="metric-icon">'+esc(def.icon||"✦")+'</span><strong>'+esc(def.title)+'</strong></div><div class="metric-scale-reading"><strong data-metric-scale-value="'+esc(def.id)+'">'+(value?esc(value):"—")+'</strong><span>/ 10</span></div><input class="metric-scale-range" id="metric-'+esc(def.id)+'" type="range" min="1" max="10" step="1" data-metric-scale="'+esc(def.id)+'" data-metric="'+esc(def.id)+'" value="'+(value||"5")+'" aria-label="'+esc(def.title)+', оценка от 1 до 10"><div class="metric-scale-ends"><span>Очень низко</span><span>Отлично</span></div></div>'}
  else if(def.type==="checkbox")markup='<label class="metric-card metric-check-card" style="--metric-accent:'+metricColorValue(def.color)+'"><span class="metric-icon">'+esc(def.icon||"✦")+'</span><strong>'+esc(def.title)+'</strong><input type="checkbox" data-metric="'+esc(def.id)+'" '+(String(d.metrics?.[def.id]??"")==="1"?"checked":"")+'></label>';
  else markup=metricTextMarkup(def.title,def.id,"Записать…",d,def.icon,def.unit,def.color);
- const layout=["compact","wide","expanded"].includes(def.layout)?def.layout:(def.type==="interval"||def.type==="prayers"?"expanded":def.type==="choice"||def.id==="energy"?"wide":"compact");
+ const layout=["compact","wide"].includes(def.layout)?def.layout:(def.type==="interval"||def.type==="prayers"||def.type==="choice"||def.id==="energy"?"wide":"compact");
  return '<div class="metric-layout metric-layout-'+layout+'" data-metric-id="'+esc(def.id)+'" data-metric-layout="'+layout+'"><button type="button" class="metric-drag-handle" aria-label="Переместить показатель '+esc(def.title)+'" title="Удерживай, чтобы переместить" draggable="false"><span aria-hidden="true">⠿</span></button>'+markup+'</div>';
 }
 let metricDragCleanup=null;
@@ -1344,8 +1365,18 @@ function bindMetricDrag(){
  };
 }
 function metricFilledCount(day){const defs=(db.metricDefinitions||[]).filter(item=>item.visible!==false);return defs.filter(def=>(def.id==="workout"&&!((def.options||[]).includes(String(day.metrics?.[def.id]??"")))?false:String(day.metrics?.[def.id]??"").trim()!=="")||(def.type==="reading"&&String(day.metrics?.[def.id+"Minutes"]??"").trim()!=="")||(def.type==="prayers"&&Object.values(day.prayerChecks||{}).some(value=>value===true))).length}
-function metricGlanceValue(id,day){const value=String(day.metrics?.[id]??"");if(id==="sleep"){const sleep=parseSleepMetric(value);return sleep.start&&sleep.end?sleepDurationText(sleep.start,sleep.end).replace(" сна",""):value||"—"}if(!value)return"—";if(id==="protein")return value+" г";if(id==="calories")return value+" ккал";if(id==="steps")return Number(value).toLocaleString("ru-RU");return value}
-function metricsGlanceMarkup(day){const defs=db.metricDefinitions||[],cards=["sleep","steps","protein","calories"].map(id=>defs.find(def=>def.id===id&&def.visible!==false)).filter(Boolean);return '<div class="metrics-glance">'+cards.map(def=>'<div class="metrics-glance-item" style="--metric-accent:'+metricColorValue(def.color)+'"><span>'+esc(def.icon)+' '+esc(def.title.toLocaleUpperCase("ru-RU"))+'</span><strong data-metrics-glance="'+esc(def.id)+'">'+esc(metricGlanceValue(def.id,day))+'</strong></div>').join("")+'</div>'}
+function metricGlanceValue(id,day){
+ const value=String(day.metrics?.[id]??"");
+ if(id==="sleep"){const sleep=parseSleepMetric(value);return sleep.start&&sleep.end?sleepDurationText(sleep.start,sleep.end).replace(" сна",""):value||"—"}
+ if(id==="prayers"){const count=Object.values(day.prayerChecks||{}).filter(Boolean).length;return count?count+"/5":"—"}
+ if(id==="energy")return value?value+"/10":"—";
+ if(!value)return"—";
+ if(id==="protein")return value+" г";
+ if(id==="calories")return value+" ккал";
+ if(id==="steps")return Number(value).toLocaleString("ru-RU");
+ return value
+}
+function metricsGlanceMarkup(day){const cards=(db.metricDefinitions||[]).filter(def=>def.visible!==false&&def.glance);return '<div class="metrics-glance">'+cards.map(def=>'<div class="metrics-glance-item" style="--metric-accent:'+metricColorValue(def.color)+'"><span>'+esc(def.icon)+' '+esc(def.title.toLocaleUpperCase("ru-RU"))+'</span><strong data-metrics-glance="'+esc(def.id)+'">'+esc(metricGlanceValue(def.id,day))+'</strong></div>').join("")+'</div>'}
 function metricsPanelMarkup(d){ensureMetricDefinitions();const visible=(db.metricDefinitions||[]).filter(def=>def.visible!==false);return '<details class="panel collapsible metrics-panel" data-panel="metrics" '+(detailsOpen.metrics?"open":"")+'><summary><span><strong>Показатели дня</strong></span><b class="metrics-summary-count">'+metricFilledCount(d)+'/'+visible.length+'</b><i>⌄</i></summary>'+metricsGlanceMarkup(d)+'<div class="metrics-items">'+visible.map(def=>metricDefinitionMarkup(def,d)).join("")+'</div></details>'}
 function refreshMetricsSummary(date){if(date!==selectedDate)return;const day=db.days?.[date];if(!day)return;const count=metricFilledCount(day);app.querySelectorAll("[data-metrics-glance]").forEach(element=>element.textContent=metricGlanceValue(element.dataset.metricsGlance,day));const summary=app.querySelector(".metrics-summary-count");if(summary)summary.textContent=count+"/"+(db.metricDefinitions||[]).filter(item=>item.visible!==false).length}
 
@@ -1659,7 +1690,9 @@ function metricSettingsMarkup(){
   return '<div class="metric-setting-row" data-metric-setting-row="'+esc(item.id)+'" style="--metric-accent:'+metricColorValue(item.color)+'"><span class="metric-setting-icon">'+esc(item.icon)+'</span><span class="metric-setting-copy"><strong>'+esc(item.title)+'</strong><small>'+esc(metricDefinitionSummary(item))+'</small></span><details class="metric-setting-menu"><summary aria-label="Действия с показателем">⋯</summary><div class="metric-setting-menu-content">'+actions+'</div></details></div>';
  };
  const archivedRows=archived.map(item=>'<div class="metric-setting-row metric-archived-row" data-metric-setting-row="'+esc(item.id)+'" style="--metric-accent:'+metricColorValue(item.color)+'"><span class="metric-setting-icon">'+esc(item.icon)+'</span><span class="metric-setting-copy"><strong>'+esc(item.title)+'</strong><small>'+esc(metricDefinitionSummary(item))+' · история сохранена</small></span><div class="metric-setting-actions"><button type="button" class="mini" data-metric-restore="'+esc(item.id)+'">Вернуть</button><button type="button" class="mini danger-mini" data-metric-purge="'+esc(item.id)+'">Удалить навсегда</button></div></div>').join("");
- return '<section class="panel metric-settings-panel"><div class="panel-heading"><h2>Показатели дня</h2><span class="reflection-settings-count">'+active.length+'</span></div><p class="subtle">Выбери, что отслеживать. Скрытые и убранные показатели не теряют прошлые записи.</p><div class="metric-settings-list">'+(active.map((item,index)=>row(item,index,false)).join('')||'<p class="subtle">Показатели пока не добавлены.</p>')+'</div><button type="button" class="primary full" id="metric-add" '+(all.length>=60?'disabled':'')+'>＋ Добавить показатель</button>'+(hidden.length?'<details class="metric-settings-hidden"><summary>Скрытые показатели · '+hidden.length+'</summary>'+hidden.map((item,index)=>row(item,index,true)).join('')+'</details>':'')+(archivedRows?'<details class="metric-settings-archive"><summary>Архив показателей · '+archived.length+'</summary>'+archivedRows+'</details>':'')+'<button type="button" class="secondary full" id="metric-defaults">Вернуть стандартный набор</button></section>';
+ const presets=hidden.filter(item=>item.standard),hiddenCustom=hidden.filter(item=>!item.standard);
+ const presetCards=presets.map(item=>'<button type="button" class="metric-template-card" data-metric-template-add="'+esc(item.id)+'" style="--metric-accent:'+metricColorValue(item.color)+'"><span class="metric-template-icon">'+esc(item.icon)+'</span><span class="metric-template-copy"><strong>'+esc(item.title)+'</strong><small>'+esc(metricDefinitionSummary(item))+'</small></span><b aria-hidden="true">＋</b></button>').join("");
+ return '<section class="panel metric-settings-panel"><div class="panel-heading"><h2>Показатели дня</h2><span class="reflection-settings-count">'+active.length+'</span></div><p class="subtle">На главном экране показываются только выбранные показатели. Готовые варианты можно добавить одним нажатием.</p><div class="metric-settings-list">'+(active.map((item,index)=>row(item,index,false)).join('')||'<p class="subtle">Показатели пока не добавлены.</p>')+'</div><div class="metric-template-section"><div class="panel-heading"><h3>Готовые показатели</h3></div><p class="subtle">Выбери нужные — они появятся на главном экране с уже настроенной карточкой.</p><div class="metric-template-grid">'+(presetCards||'<p class="subtle">Все готовые показатели уже добавлены.</p>')+'</div></div><button type="button" class="primary full" id="metric-add" '+(all.length>=60?'disabled':'')+'>＋ Создать свой показатель</button>'+(hiddenCustom.length?'<details class="metric-settings-hidden"><summary>Скрытые пользовательские · '+hiddenCustom.length+'</summary>'+hiddenCustom.map((item,index)=>row(item,index,true)).join('')+'</details>':'')+(archivedRows?'<details class="metric-settings-archive"><summary>Архив показателей · '+archived.length+'</summary>'+archivedRows+'</details>':'')+'<button type="button" class="secondary full" id="metric-defaults">Вернуть основной набор</button></section>';
 }
 async function persistMetricDefinitions(next,nextArchive=db.metricDefinitionArchive||[]){
  const previous=JSON.parse(JSON.stringify(db.metricDefinitions||[])),previousArchive=JSON.parse(JSON.stringify(db.metricDefinitionArchive||[]));
@@ -1670,22 +1703,67 @@ async function persistMetricDefinitions(next,nextArchive=db.metricDefinitionArch
 const METRIC_EDITOR_ICONS=["🌙","🌤️","🔥","🥩","👣","🏋️","🚴","🧘","⏱️","📵","🤲","📖","📚","🧠","💧","🫁","🧹","💻","✍️","🎯","⭐","🌿","🧴","🕌","☀️","💤","🍎","🧘‍♂️"];
 function openMetricEditor(id=null){
  const current=id?(db.metricDefinitions||[]).find(item=>item.id===id):null;if(id&&!current)return;
- const item=current?JSON.parse(JSON.stringify(current)):{id:"metric-"+crypto.randomUUID(),title:"",icon:"✦",color:"turquoise",type:"number",unit:"",mode:"pages",durationFormat:"minutes",options:[],visible:true,standard:false};
- const types=[["number","Число"],["duration","Продолжительность"],["interval","Интервал времени"],["choice","Выбор из списка"],["checkbox","Отметка"],["scale","Шкала 1–10"],["text","Текст"],["reading","Страницы / время"]];
+ const item=current?JSON.parse(JSON.stringify(current)):{id:"metric-"+crypto.randomUUID(),title:"",icon:"✦",color:"turquoise",type:"number",layout:"compact",unit:"",mode:"pages",durationFormat:"minutes",options:[],visible:true,standard:false};
+ const types=[
+  ["number","Количество","123","Вводишь число: шаги, калории, граммы."],
+  ["duration","Продолжительность","◷","Записываешь, сколько времени заняло занятие или действие."],
+  ["interval","Начало и конец","↔","Указываешь два времени. Например, когда лёг и когда проснулся."],
+  ["choice","Выбор из вариантов","☷","Создаёшь собственный список ответов и выбираешь один."],
+  ["checkbox","Отметка","✓","Простое переключение: выполнено или нет."],
+  ["scale","Оценка от 1 до 10","1–10","Оцениваешь показатель по шкале. Например, энергию или настроение."],
+  ["text","Текст","Aa","Свободная запись своими словами."],
+  ["reading","Чтение","📖","Можно учитывать страницы, время чтения или оба значения."]
+ ];
+ if(item.type==="prayers")types.unshift(["prayers","Пять отметок","🤲","Пять отдельных отметок — по одной для каждой молитвы."]);
  const colors=[["turquoise","Бирюзовый"],["blue","Голубой"],["violet","Фиолетовый"],["amber","Янтарный"],["coral","Коралловый"],["green","Зелёный"]];
  const colorMarkup=colors.map(([value,label])=>'<button type="button" class="metric-color-option '+(item.color===value?'is-selected':'')+'" data-metric-color="'+value+'" aria-label="'+label+'" aria-pressed="'+(item.color===value)+'"><span style="background:'+metricColorValue(value)+'"></span></button>').join("");
  const iconMarkup=METRIC_EDITOR_ICONS.map(value=>'<button type="button" class="metric-icon-option '+(item.icon===value?'is-selected':'')+'" data-metric-editor-icon="'+value+'" aria-label="Значок '+value+'">'+value+'</button>').join("");
- const el=modal('<div class="metric-editor-heading"><span class="metric-editor-kicker">МОЙ ЕЖЕДНЕВНИК</span><h2>'+(current?"Настроить показатель":"Новый показатель")+'</h2></div><div class="field"><label for="metric-editor-title">Название</label><input id="metric-editor-title" maxlength="70" value="'+esc(item.title)+'" placeholder="Например, Вакуум"></div><div class="metric-editor-identity"><div><span class="metric-editor-label">Значок</span><button type="button" class="metric-icon-current" id="metric-editor-icon-open" aria-expanded="false"><span id="metric-editor-icon-current">'+esc(item.icon)+'</span><small>Выбрать</small></button></div><div><span class="metric-editor-label">Цвет</span><div class="metric-color-options">'+colorMarkup+'</div></div></div><input id="metric-editor-icon" type="hidden" value="'+esc(item.icon)+'"><input id="metric-editor-color" type="hidden" value="'+esc(item.color)+'"><div class="metric-icon-picker" id="metric-editor-icon-picker" hidden>'+iconMarkup+'</div><div class="field"><label for="metric-editor-type">Тип значения</label><select id="metric-editor-type">'+types.map(([value,label])=>'<option value="'+value+'" '+(item.type===value?'selected':'')+'>'+label+'</option>').join('')+'</select></div><div class="field"><label for="metric-editor-layout">Формат карточки</label><select id="metric-editor-layout"><option value="compact" '+(item.layout==="compact"?"selected":"") +'>Компактная · 1 ячейка</option><option value="wide" '+(item.layout==="wide"?"selected":"") +'>Широкая · 2 ячейки</option><option value="expanded" '+(item.layout==="expanded"?"selected":"") +'>Расширенная · 4 ячейки</option></select></div><div class="field" id="metric-editor-unit-wrap"><label for="metric-editor-unit">Единица измерения</label><input id="metric-editor-unit" maxlength="20" value="'+esc(item.unit||'')+'" placeholder="Например, страниц, раз, повторений"></div><div class="field" id="metric-editor-duration-wrap"><label for="metric-editor-duration">Формат продолжительности</label><select id="metric-editor-duration"><option value="minutes" '+(item.durationFormat!=="hoursMinutes"?'selected':'')+'>Только минуты</option><option value="hoursMinutes" '+(item.durationFormat==="hoursMinutes"?'selected':'')+'>Часы и минуты</option></select></div><div class="field" id="metric-editor-mode-wrap"><label for="metric-editor-mode">Что записывать</label><select id="metric-editor-mode"><option value="pages" '+(item.mode==="pages"?'selected':'')+'>Только страницы</option><option value="time" '+(item.mode==="time"?'selected':'')+'>Только время в минутах</option><option value="both" '+(item.mode==="both"?'selected':'')+'>Страницы и время</option></select></div><div class="field" id="metric-editor-options-wrap"><label for="metric-editor-options">Варианты выбора через запятую</label><textarea id="metric-editor-options" rows="3" placeholder="Силовая, Кардио, Прогулка">'+esc((item.options||[]).join(", "))+'</textarea></div><p class="metric-editor-help">Изменение типа не удаляет старые записи. Убранные показатели можно вернуть из архива.</p><p class="form-error" id="metric-editor-error" hidden></p><button type="button" class="primary full" id="metric-editor-save">Сохранить</button><button type="button" class="secondary full" id="metric-editor-cancel">Отмена</button>');
- const title=el.querySelector("#metric-editor-title"),icon=el.querySelector("#metric-editor-icon"),color=el.querySelector("#metric-editor-color"),type=el.querySelector("#metric-editor-type"),layout=el.querySelector("#metric-editor-layout"),unit=el.querySelector("#metric-editor-unit"),duration=el.querySelector("#metric-editor-duration"),mode=el.querySelector("#metric-editor-mode"),options=el.querySelector("#metric-editor-options"),unitWrap=el.querySelector("#metric-editor-unit-wrap"),durationWrap=el.querySelector("#metric-editor-duration-wrap"),modeWrap=el.querySelector("#metric-editor-mode-wrap"),optionsWrap=el.querySelector("#metric-editor-options-wrap"),iconPicker=el.querySelector("#metric-editor-icon-picker"),iconOpen=el.querySelector("#metric-editor-icon-open"),iconCurrent=el.querySelector("#metric-editor-icon-current"),error=el.querySelector("#metric-editor-error"),saveButton=el.querySelector("#metric-editor-save");
- const sync=()=>{unitWrap.hidden=!["number","scale"].includes(type.value);durationWrap.hidden=type.value!=="duration";modeWrap.hidden=type.value!=="reading";optionsWrap.hidden=type.value!=="choice"};type.onchange=sync;sync();
+ const typeMarkup=types.map(([value,label,icon,hint])=>'<button type="button" class="metric-type-option '+(item.type===value?'is-selected':'')+'" data-metric-type="'+value+'" aria-pressed="'+(item.type===value)+'"><span class="metric-type-symbol">'+icon+'</span><span class="metric-type-copy"><strong>'+label+'</strong><small>'+hint+'</small></span></button>').join("");
+ const el=modal('<div class="metric-editor-heading"><span class="metric-editor-kicker">МОЙ ЕЖЕДНЕВНИК</span><h2>'+(current?"Настроить показатель":"Новый показатель")+'</h2></div><div class="field"><label for="metric-editor-title">Название</label><input id="metric-editor-title" maxlength="70" value="'+esc(item.title)+'" placeholder="Например, Вакуум"></div><div class="metric-editor-identity"><div><span class="metric-editor-label">Значок</span><button type="button" class="metric-icon-current" id="metric-editor-icon-open" aria-expanded="false"><span id="metric-editor-icon-current">'+esc(item.icon)+'</span><small>Выбрать</small></button></div><div><span class="metric-editor-label">Цвет</span><div class="metric-color-options">'+colorMarkup+'</div></div></div><input id="metric-editor-icon" type="hidden" value="'+esc(item.icon)+'"><input id="metric-editor-color" type="hidden" value="'+esc(item.color)+'"><div class="metric-icon-picker" id="metric-editor-icon-picker" hidden>'+iconMarkup+'</div><div class="field metric-editor-field"><label>Что будем записывать?</label><p class="metric-editor-description">Выбери подходящий способ учёта. Ниже есть короткое объяснение каждого варианта.</p><div class="metric-type-options" role="group" aria-label="Что будем записывать">'+typeMarkup+'</div></div><input id="metric-editor-type" type="hidden" value="'+esc(item.type)+'"><div class="field metric-editor-field"><label>Формат карточки</label><p class="metric-editor-description">Компактная занимает половину строки, широкая — всю строку.</p><div class="metric-layout-options" role="group" aria-label="Формат карточки"><button type="button" class="metric-layout-option '+(item.layout==="compact"?'is-selected':'')+'" data-metric-layout="compact" aria-pressed="'+(item.layout==="compact")+'"><span class="metric-layout-diagram metric-layout-diagram-compact"><i></i><i></i></span><span><strong>Компактная</strong><small>Половина строки</small></span></button><button type="button" class="metric-layout-option '+(item.layout!=="compact"?'is-selected':'')+'" data-metric-layout="wide" aria-pressed="'+(item.layout!=="compact")+'"><span class="metric-layout-diagram metric-layout-diagram-wide"><i></i><i></i></span><span><strong>Широкая</strong><small>Вся строка</small></span></button></div></div><input id="metric-editor-layout" type="hidden" value="'+(item.layout==="compact"?"compact":"wide")+'"><div class="field metric-editor-field" id="metric-editor-unit-wrap"><label id="metric-editor-unit-label" for="metric-editor-unit">В чём измеряем?</label><p class="metric-editor-description" id="metric-editor-unit-help">Например: шагов, ккал, граммов, страниц.</p><input id="metric-editor-unit" maxlength="20" value="'+esc(item.unit||'')+'" placeholder="Например, шагов"></div><div class="field metric-editor-field" id="metric-editor-duration-wrap"><label for="metric-editor-duration">Как записывать время?</label><p class="metric-editor-description">Выбери, как удобнее вводить продолжительность.</p><select id="metric-editor-duration"><option value="minutes" '+(item.durationFormat!=="hoursMinutes"?'selected':'')+'>Минуты</option><option value="hoursMinutes" '+(item.durationFormat==="hoursMinutes"?'selected':'')+'>Часы и минуты</option></select></div><div class="field metric-editor-field" id="metric-editor-mode-wrap"><label for="metric-editor-mode">Что учитывать при чтении?</label><select id="metric-editor-mode"><option value="pages" '+(item.mode==="pages"?'selected':'')+'>Только страницы</option><option value="time" '+(item.mode==="time"?'selected':'')+'>Только время</option><option value="both" '+(item.mode==="both"?'selected':'')+'>Страницы и время</option></select></div><div class="field metric-editor-field" id="metric-editor-options-wrap"><label for="metric-editor-options">Варианты ответа</label><p class="metric-editor-description">Напиши свои варианты через запятую. Например: Силовая, Кардио, Прогулка.</p><textarea id="metric-editor-options" rows="3" placeholder="Силовая, Кардио, Прогулка">'+esc((item.options||[]).join(", "))+'</textarea></div><div class="metric-editor-preview-wrap"><div class="metric-editor-preview-heading"><strong>Предпросмотр</strong><span>Так будет выглядеть карточка</span></div><div id="metric-editor-preview" aria-live="polite"></div></div><p class="metric-editor-help">Изменение типа не удаляет старые записи. Убранные показатели можно вернуть из библиотеки или архива.</p><p class="form-error" id="metric-editor-error" hidden></p><button type="button" class="primary full" id="metric-editor-save">Сохранить</button><button type="button" class="secondary full" id="metric-editor-cancel">Отмена</button>');
+ const title=el.querySelector("#metric-editor-title"),icon=el.querySelector("#metric-editor-icon"),color=el.querySelector("#metric-editor-color"),type=el.querySelector("#metric-editor-type"),layout=el.querySelector("#metric-editor-layout"),unit=el.querySelector("#metric-editor-unit"),duration=el.querySelector("#metric-editor-duration"),mode=el.querySelector("#metric-editor-mode"),options=el.querySelector("#metric-editor-options"),unitWrap=el.querySelector("#metric-editor-unit-wrap"),durationWrap=el.querySelector("#metric-editor-duration-wrap"),modeWrap=el.querySelector("#metric-editor-mode-wrap"),optionsWrap=el.querySelector("#metric-editor-options-wrap"),iconPicker=el.querySelector("#metric-editor-icon-picker"),iconOpen=el.querySelector("#metric-editor-icon-open"),iconCurrent=el.querySelector("#metric-editor-icon-current"),error=el.querySelector("#metric-editor-error"),saveButton=el.querySelector("#metric-editor-save"),preview=el.querySelector("#metric-editor-preview"),unitLabel=el.querySelector("#metric-editor-unit-label"),unitHelp=el.querySelector("#metric-editor-unit-help");
+ const typeInfo=value=>types.find(entry=>entry[0]===value)||types[0];
+ const previewContent=()=>{
+  const sampleOptions=options.value.split(",").map(value=>value.trim()).filter(Boolean).slice(0,3);
+  if(type.value==="number")return '<strong class="metric-preview-number">8 500</strong><small>'+esc(unit.value.trim()||"единиц")+'</small>';
+  if(type.value==="duration")return '<strong class="metric-preview-number">'+(duration.value==="hoursMinutes"?"1 ч 25 мин":"45 мин")+'</strong>';
+  if(type.value==="interval")return '<div class="metric-preview-times"><span>Начало <strong>23:30</strong></span><span>Конец <strong>08:00</strong></span></div>';
+  if(type.value==="choice")return '<div class="metric-preview-choices">'+(sampleOptions.length?sampleOptions:["Вариант 1","Вариант 2","Вариант 3"]).map((value,index)=>'<span class="'+(index===0?"is-selected":"")+'">'+esc(value)+'</span>').join("")+'</div>';
+  if(type.value==="checkbox")return '<span class="metric-preview-check">✓ <small>Выполнено</small></span>';
+  if(type.value==="scale")return '<div class="metric-preview-scale"><strong>7 / 10</strong><span><i></i></span></div>';
+  if(type.value==="reading")return '<div class="metric-preview-reading"><span>120 <small>стр.</small></span><span>25 <small>мин</small></span></div>';
+  if(type.value==="prayers")return '<div class="metric-preview-prayers"><span>Ф</span><span>З</span><span>А</span><span>М</span><span>И</span></div>';
+  return '<span class="metric-preview-text">Твоя запись…</span>';
+ };
+ const renderPreview=()=>{
+  const selectedColor=metricColorValue(color.value),selectedTitle=title.value.trim()||"Название показателя";
+  const sample=previewContent();
+  preview.innerHTML='<div class="metric-preview-stage"><div class="metric-preview-card metric-preview-card-'+layout.value+'" style="--metric-accent:'+selectedColor+'"><div class="metric-preview-card-heading"><span>'+esc(icon.value||"✦")+'</span><strong>'+esc(selectedTitle)+'</strong></div><div class="metric-preview-card-value">'+sample+'</div></div><span class="metric-preview-empty-slot" aria-hidden="true"></span></div>';
+ };
+ const sync=()=>{
+  unitWrap.hidden=!["number","scale"].includes(type.value);
+  durationWrap.hidden=type.value!=="duration";
+  modeWrap.hidden=type.value!=="reading";
+  optionsWrap.hidden=type.value!=="choice";
+  unitLabel.textContent=type.value==="scale"?"Подпись шкалы":"В чём измеряем?";
+  unitHelp.textContent=type.value==="scale"?"Например: /10. Можно оставить пустым.":"Например: шагов, ккал, граммов, страниц.";
+  el.querySelectorAll("[data-metric-type]").forEach(button=>{const selected=button.dataset.metricType===type.value;button.classList.toggle("is-selected",selected);button.setAttribute("aria-pressed",String(selected))});
+  el.querySelectorAll("[data-metric-layout]").forEach(button=>{const selected=button.dataset.metricLayout===layout.value;button.classList.toggle("is-selected",selected);button.setAttribute("aria-pressed",String(selected))});
+  renderPreview();
+ };
+ type.onchange=sync;
+ el.querySelectorAll("[data-metric-type]").forEach(button=>button.onclick=()=>{type.value=button.dataset.metricType;sync()});
+ el.querySelectorAll("[data-metric-layout]").forEach(button=>button.onclick=()=>{layout.value=button.dataset.metricLayout;sync()});
  el.querySelector("#metric-editor-cancel").onclick=()=>el.remove();
  iconOpen.onclick=()=>{iconPicker.hidden=!iconPicker.hidden;iconOpen.setAttribute("aria-expanded",String(!iconPicker.hidden))};
- el.querySelectorAll("[data-metric-editor-icon]").forEach(button=>button.onclick=()=>{icon.value=button.dataset.metricEditorIcon;iconCurrent.textContent=icon.value;iconPicker.hidden=true;iconOpen.setAttribute("aria-expanded","false");el.querySelectorAll("[data-metric-editor-icon]").forEach(choice=>choice.classList.toggle("is-selected",choice===button))});
- el.querySelectorAll("[data-metric-color]").forEach(button=>button.onclick=()=>{color.value=button.dataset.metricColor;el.querySelectorAll("[data-metric-color]").forEach(choice=>{const selected=choice===button;choice.classList.toggle("is-selected",selected);choice.setAttribute("aria-pressed",String(selected))})});
+ el.querySelectorAll("[data-metric-editor-icon]").forEach(button=>button.onclick=()=>{icon.value=button.dataset.metricEditorIcon;iconCurrent.textContent=icon.value;iconPicker.hidden=true;iconOpen.setAttribute("aria-expanded","false");el.querySelectorAll("[data-metric-editor-icon]").forEach(choice=>choice.classList.toggle("is-selected",choice===button));renderPreview()});
+ el.querySelectorAll("[data-metric-color]").forEach(button=>button.onclick=()=>{color.value=button.dataset.metricColor;el.querySelectorAll("[data-metric-color]").forEach(choice=>{const selected=choice===button;choice.classList.toggle("is-selected",selected);choice.setAttribute("aria-pressed",String(selected))});renderPreview()});
+ [title,unit,duration,mode,options].forEach(control=>control.addEventListener("input",renderPreview));
+ [duration,mode].forEach(control=>control.addEventListener("change",renderPreview));
+ sync();
  saveButton.onclick=async()=>{
   const name=title.value.trim();if(!name){error.textContent="Укажи название показателя.";error.hidden=false;title.focus();return}
-  const next=JSON.parse(JSON.stringify(db.metricDefinitions||[])),updated={...item,title:name,icon:icon.value.trim()||"✦",color:normaliseMetricColor(color.value),type:type.value,layout:layout.value,unit:["number","scale"].includes(type.value)?unit.value.trim():"",mode:mode.value,durationFormat:duration.value,options:options.value.split(",").map(value=>value.trim()).filter(Boolean).slice(0,12),visible:true};
-  if(updated.type==="choice"&&!updated.options.length){error.textContent="Добавь хотя бы один вариант выбора через запятую.";error.hidden=false;options.focus();return}
+  const next=JSON.parse(JSON.stringify(db.metricDefinitions||[])),updated={...item,title:name,icon:icon.value.trim()||"✦",color:normaliseMetricColor(color.value),type:type.value,layout:layout.value==="compact"?"compact":"wide",unit:["number","scale"].includes(type.value)?unit.value.trim():"",mode:mode.value,durationFormat:duration.value,options:options.value.split(",").map(value=>value.trim()).filter(Boolean).slice(0,12),visible:true};
+  if(updated.type==="choice"&&!updated.options.length){error.textContent="Добавь хотя бы один вариант ответа.";error.hidden=false;options.focus();return}
   if(current){const index=next.findIndex(entry=>entry.id===id);if(index<0)return;next[index]=updated}
   else{if(next.length>=60){error.textContent="Достигнут лимит в 60 показателей.";error.hidden=false;return}next.push(updated)}
   saveButton.disabled=true;saveButton.textContent="Сохранение…";const saved=await persistMetricDefinitions(next);if(saved)el.remove();else{saveButton.disabled=false;saveButton.textContent="Сохранить"}
@@ -1713,6 +1791,13 @@ async function purgeMetricDefinition(id){
 }
 function bindMetricSettings(){
  app.querySelector("#metric-add")?.addEventListener("click",()=>openMetricEditor());
+ app.querySelectorAll("[data-metric-template-add]").forEach(button=>button.onclick=async()=>{
+  const next=JSON.parse(JSON.stringify(db.metricDefinitions||[])),item=next.find(entry=>entry.id===button.dataset.metricTemplateAdd);
+  if(!item||item.visible!==false)return;
+  item.visible=true;
+  if(item.layout==="expanded")item.layout="wide";
+  await persistMetricDefinitions(next);
+ });
  app.querySelectorAll("[data-metric-edit]").forEach(button=>button.onclick=()=>openMetricEditor(button.dataset.metricEdit));
  app.querySelectorAll("[data-metric-toggle]").forEach(button=>button.onclick=async()=>{const next=JSON.parse(JSON.stringify(db.metricDefinitions||[])),item=next.find(entry=>entry.id===button.dataset.metricToggle);if(!item)return;item.visible=item.visible===false;await persistMetricDefinitions(next)});
  app.querySelectorAll("[data-metric-archive]").forEach(button=>button.onclick=()=>{void archiveMetricDefinition(button.dataset.metricArchive)});
