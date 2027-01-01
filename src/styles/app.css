@@ -1184,3 +1184,11 @@ html,body,#app,.shell{touch-action:pan-y}
 .challenge-milestone-toast small{color:var(--muted);font-size:11px;line-height:1.3}
 .challenge-milestone-toast>b{color:var(--accent);font-size:17px;font-weight:850;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){.challenge-milestone-toast{transition:none}}
+
+.challenge-detail-quick{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px}
+.challenge-detail-quick .panel-heading{display:grid;gap:3px;min-width:0;margin:0}
+.challenge-detail-quick .panel-heading h2{margin:0;font-size:14px}
+.challenge-detail-quick .panel-heading .subtle{font-size:10px}
+.challenge-detail-quick .challenge-status-actions{gap:7px}
+.challenge-detail-quick .challenge-status-action{width:37px;height:37px;border-radius:12px;font-size:18px}
+@media(max-width:380px){.challenge-detail-quick{align-items:flex-start;flex-direction:column}.challenge-detail-quick .challenge-status-actions{align-self:flex-end}}
