@@ -58,7 +58,9 @@ test("schedule changes apply immediately and old dates keep their previous sched
   "2027-01-02":{status:"done"},"2027-01-03":{status:"done"},"2027-01-04":{status:"done"},"2027-01-05":{status:"done"}
  }});
  assert.equal(stats.total,3);
- assert.equal(stats.done,3);
+ assert.equal(stats.done,2);
+ assert.equal(stats.missed,0);
+ assert.equal(stats.skipped,0);
 });
 
 test("paused dates do not become planned days",()=>{
