@@ -52,7 +52,7 @@ test("metric editor explains value types, conditionally shows settings and rende
   assert.ok(app.includes('Начало и конец'));
   assert.ok(app.includes('Создаёшь собственный список ответов и выбираешь один.'));
   assert.ok(app.includes('metric-editor-preview'));
-  assert.ok(app.includes('function renderPreview()'));
+  assert.ok(app.includes('const renderPreview()=>'));
   assert.ok(app.includes('unitWrap.hidden=!["number","scale"].includes(type.value)'));
   assert.ok(css.includes('.metric-editor-field[hidden]{display:none!important}'));
   assert.ok(css.includes('.metric-preview-card-wide+.metric-preview-empty-slot{display:none}'));
