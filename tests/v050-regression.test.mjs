@@ -214,9 +214,11 @@ test("metric drag is started only from an explicit handle and preserves native p
 test("mobile asset versions and service worker shell cache are advanced together", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-  assert.ok(html.includes("./src/app.js?v=73"));
-  assert.ok(html.includes("./src/styles/app.css?v=60"));
-  assert.ok(sw.includes("30-days-shell-v79"));
-  assert.ok(sw.includes("./src/app.js?v=73"));
-  assert.ok(sw.includes("./src/styles/app.css?v=60"));
+  assert.ok(html.includes("./src/app.js?v=74"));
+  assert.ok(html.includes("./src/styles/app.css?v=61"));
+  assert.ok(sw.includes("30-days-shell-v80"));
+  assert.ok(sw.includes("./src/app.js?v=74"));
+  assert.ok(sw.includes("./src/styles/app.css?v=61"));
+  assert.ok(sw.includes("./src/day-close.mjs"));
+  assert.ok(sw.includes("./assets/wallpapers/mountain-lake.webp"));
 });
