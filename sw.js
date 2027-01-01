@@ -1,5 +1,5 @@
-const CACHE="30-days-shell-v74";
-const FILES=["./","./index.html","./manifest.json?v=5","./manifest.json","./src/app.js?v=68","./src/styles/app.css?v=55","./src/metric-grid.mjs","./src/challenge-timeline.mjs","./src/challenge-weekly-targets.mjs","./assets/icons/icon-180-v5.png"];
+const CACHE="30-days-shell-v75";
+const FILES=["./","./index.html","./manifest.json?v=5","./manifest.json","./src/app.js?v=69","./src/styles/app.css?v=56","./src/metric-grid.mjs","./src/challenge-timeline.mjs","./src/challenge-weekly-targets.mjs","./assets/icons/icon-180-v5.png"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(name=>name.startsWith("30-days-shell-")&&name!==CACHE).map(name=>caches.delete(name)))).then(()=>self.clients.claim())));
 self.addEventListener("fetch",event=>{
