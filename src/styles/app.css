@@ -968,6 +968,7 @@ body.metric-drag-active{overscroll-behavior:none;touch-action:none}
 .metric-layout-diagram i{display:block;border:1px solid var(--accent);border-radius:3px;background:color-mix(in srgb,var(--accent) 27%,var(--panel))}
 .metric-layout-diagram-compact i:first-child{grid-row:1;grid-column:1}
 .metric-layout-diagram-compact i:last-child{grid-row:1;grid-column:2}
+.metric-layout-diagram-compact i:last-child{border-style:dashed;background:transparent;opacity:.45}
 .metric-layout-diagram-wide i:first-child{grid-column:1/3;grid-row:1}
 .metric-layout-diagram-wide i:last-child{display:none}
 .metric-editor-preview-wrap{margin:15px 0 8px;padding:12px;border:1px solid var(--line-soft);border-radius:14px;background:color-mix(in srgb,var(--panel2) 65%,transparent)}
