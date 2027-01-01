@@ -961,12 +961,12 @@ function openChallengeEditor(id,seed={}){
   }
   const weeklyTargets=ch?normaliseWeeklyTargets(ch.weeklyTargets):{};
   const scheduleEffectiveDate=startDate>today()?startDate:today(),effectiveTargetWeek=weekStart(scheduleEffectiveDate);
-  const scheduleChangedForTargets=!!ch&&JSON.stringify(scheduleForEntity(ch,scheduleEffectiveDate))!==JSON.stringify(nextSchedule);
+  const scheduleChangedForTargets=!!ch&&JSON.stringify(scheduleForEntity(ch,scheduleEffectiveDate))!==JSON.stringify(nextSchedule),targetPlanChangedForTargets=!!ch&&(scheduleChangedForTargets||startDate!==ch.startDate||durationDays!==ch.durationDays);
   if(nextSchedule.type==="weekly"){
    const periods=buildWeeklyPeriods(startDate,durationDays,nextSchedule.timesPerWeek,weeklyTargets);
    const selectedPartial=new Map([...el.querySelectorAll("[data-weekly-target]")].map(input=>[input.dataset.weeklyTarget,Number(input.value)]));
    for(const period of periods){
-    if(!Object.prototype.hasOwnProperty.call(weeklyTargets,period.weekStart)||scheduleChangedForTargets&&period.weekStart>=effectiveTargetWeek)weeklyTargets[period.weekStart]=period.target;
+    if(!Object.prototype.hasOwnProperty.call(weeklyTargets,period.weekStart)||targetPlanChangedForTargets&&period.weekStart>=effectiveTargetWeek)weeklyTargets[period.weekStart]=period.target;
     if(period.partial&&selectedPartial.has(period.weekStart)&&(period.weekStart>=effectiveTargetWeek||!Object.prototype.hasOwnProperty.call(ch?.weeklyTargets||{},period.weekStart)))weeklyTargets[period.weekStart]=Math.min(nextSchedule.timesPerWeek,Math.max(0,selectedPartial.get(period.weekStart)));
    }
   }
