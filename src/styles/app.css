@@ -1161,3 +1161,13 @@ html,body,#app,.shell{touch-action:pan-y}
  .challenge-stat-grid>div{padding:10px}
  .challenge-week-history-row{grid-template-columns:72px minmax(0,1fr) 31px;gap:7px}
 }
+
+.challenge-rules>summary>b{font-size:0}
+.challenge-rules>summary>b::after{content:"Показать полностью";font-size:11px}
+.challenge-rules[open]>summary>b::after{content:"Свернуть"}
+.challenge-rules[open]>summary{padding-bottom:10px;border-bottom:1px solid var(--line-soft)}
+.challenge-rules>summary small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
+.challenge-card-v2,.challenge-card-v2 *{-webkit-tap-highlight-color:transparent}
+.challenge-card-v2.is-dragging{touch-action:none;user-select:none;-webkit-user-select:none}
+.challenge-card-v2 .challenge-card-main:focus-visible,.challenge-status-action:focus-visible,.challenge-quick-open:focus-visible{outline:2px solid var(--challenge-accent,var(--accent));outline-offset:3px}
+.challenge-status-action:focus-visible{z-index:1}
