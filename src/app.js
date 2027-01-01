@@ -996,23 +996,31 @@ function openChallengeEditor(id,seed={}){
 
 function openChallengeDay(ch,date){
  if(!challengeInRange(ch,date)||date>today())return;
- const initial=getChallengeEntry(ch,date),day=challengeDayNumber(ch,date),archived=ch.status==="archived";
- const sharedHabit=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null;
- const el=modal('<div class="challenge-modal-kicker">ДЕНЬ '+day+'</div><h2>'+fmt(date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2>'+(challengeDescription(ch)?'<div class="challenge-rule"><strong>Правила</strong><p>'+esc(challengeDescription(ch))+'</p></div>':"")+(sharedHabit?'<p class="subtle">Отметка общая с привычкой «'+esc(sharedHabit.name)+'».</p>':"")+'<div class="field"><label for="challenge-day-status">Результат</label><select id="challenge-day-status"><option value="pending" '+(initial.status==="pending"?"selected":"")+'>Не отмечено</option><option value="done" '+(initial.status==="done"?"selected":"")+'>Выполнено</option><option value="missed" '+(initial.status==="missed"?"selected":"")+'>Не выполнено</option><option value="skipped" '+(initial.status==="skipped"?"selected":"")+'>Пропущено</option></select></div><div class="field"><label for="challenge-day-note">Комментарий</label><textarea id="challenge-day-note" rows="4" maxlength="1200" placeholder="Что произошло в этот день?">'+esc(initial.note||"")+'</textarea></div><p class="form-error" id="challenge-day-error" role="alert" hidden></p><button class="primary" id="challenge-day-save">Сохранить</button><button class="secondary" data-challenge-day-close>Закрыть без изменений</button>');
- const button=el.querySelector("#challenge-day-save"),error=el.querySelector("#challenge-day-error");
+ const initial=getChallengeEntry(ch,date),day=challengeDayNumber(ch,date),sharedHabit=ch.linkedHabitId?habitProfile(ch.linkedHabitId):null;
+ const choices=[{value:"done",icon:"✓",label:"Выполнено",hint:"Сегодня сделал шаг к цели"},{value:"missed",icon:"×",label:"Не выполнено",hint:"Не получилось выполнить"},{value:"skipped",icon:"–",label:"Пропущено",hint:"Осознанно пропускаю день"}];
+ const el=modal('<div class="challenge-modal-kicker">ДЕНЬ '+day+'</div><h2>'+fmt(date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2>'+(challengeDescription(ch)?'<div class="challenge-rule"><strong>Правила челленджа</strong><p>'+esc(challengeDescription(ch))+'</p></div>':"")+(sharedHabit?'<p class="subtle">Отметка общая с привычкой «'+esc(sharedHabit.name)+'».</p>':'')+'<div class="challenge-result-heading">Как прошёл этот день?</div><div class="challenge-result-options">'+choices.map(choice=>'<button type="button" class="challenge-result-choice is-'+choice.value+(initial.status===choice.value?" is-selected":"")+'" data-challenge-result="'+choice.value+'" aria-pressed="'+(initial.status===choice.value)+'"><span class="challenge-result-icon">'+choice.icon+'</span><span><strong>'+choice.label+'</strong><small>'+choice.hint+'</small></span><i aria-hidden="true">'+(initial.status===choice.value?"✓":"")+'</i></button>').join("")+'</div><input type="hidden" id="challenge-day-status" value="'+(initial.status==="pending"?"":initial.status)+'"><div class="field challenge-note-field"><label for="challenge-day-note">Заметка <span>необязательно</span></label><textarea id="challenge-day-note" rows="2" maxlength="1200" placeholder="Что помогло или помешало?">'+esc(initial.note||"")+'</textarea></div><p class="form-error" id="challenge-day-error" role="alert" hidden></p><button class="primary" id="challenge-day-save" disabled>Сначала выбери результат</button><button class="secondary" data-challenge-day-close>Закрыть без изменений</button>');
+ const button=el.querySelector("#challenge-day-save"),error=el.querySelector("#challenge-day-error"),statusField=el.querySelector("#challenge-day-status");
+ el.querySelectorAll("[data-challenge-result]").forEach(choice=>choice.onclick=()=>{
+  statusField.value=choice.dataset.challengeResult;
+  el.querySelectorAll("[data-challenge-result]").forEach(item=>{const selected=item===choice;item.classList.toggle("is-selected",selected);item.setAttribute("aria-pressed",String(selected));item.querySelector("i").textContent=selected?"✓":""});
+  button.disabled=false;button.textContent="Сохранить результат";
+ });
+ if(initial.status!=="pending"){button.disabled=false;button.textContent="Сохранить изменения"}
  el.querySelector("[data-challenge-day-close]").onclick=()=>el.remove();
  button.onclick=async()=>{
-  const status=el.querySelector("#challenge-day-status").value,note=el.querySelector("#challenge-day-note").value.trim();
-  button.disabled=true;button.textContent="Сохранение…";
+  if(!statusField.value)return;
+  const status=statusField.value,note=el.querySelector("#challenge-day-note").value.trim();
+  button.disabled=true;button.textContent="Сохраняем…";
   const ok=await persistChallengeEntry(ch,date,status,note);
-  if(ok){el.remove();renderChallengeDetail(ch)}else{error.textContent="Не удалось сохранить запись. Проверь хранилище и повтори попытку.";error.hidden=false;button.disabled=false;button.textContent="Сохранить"}
+  if(ok){el.remove();renderChallengeDetail(ch);const tile=app.querySelector('[data-challenge-day="'+date+'"]');if(tile&&status==="done"){tile.classList.remove("celebrate");void tile.offsetWidth;tile.classList.add("celebrate")}}
+  else{error.textContent="Не удалось сохранить запись. Данные не изменены. Проверь хранилище и повтори попытку.";error.hidden=false;button.disabled=false;button.textContent="Повторить сохранение"}
  };
 }
 function challengeTile(ch,date){
- const entry=getChallengeEntry(ch,date),status=challengeIsPaused(ch,date)?"paused":challengeInRange(ch,date)?entry.status:"rest",future=date>today(),day=challengeDayNumber(ch,date),current=date===today(),classes=status==="done"?"is-passed":status==="missed"?"is-violation":status==="skipped"?"is-skipped":status==="paused"?"is-paused":status==="rest"?"is-rest":"is-pending",disabled=future||status==="paused"||status==="rest"||ch.status==="archived";
+ const entry=getChallengeEntry(ch,date),status=challengeIsPaused(ch,date)?"paused":challengeInRange(ch,date)?entry.status:"rest",future=date>today(),current=date===today(),classes=status==="done"?"is-passed":status==="missed"?"is-violation":status==="skipped"?"is-skipped":status==="paused"?"is-paused":status==="rest"?"is-rest":"is-pending",disabled=future||status==="paused"||status==="rest"||ch.status==="archived";
  const mark=status==="done"?"✓":status==="missed"?"×":status==="skipped"?"–":status==="paused"?"Ⅱ":status==="rest"?"·":future?"·":"";
  const label=fmt(date,{weekday:"long",day:"numeric",month:"long"})+": "+(status==="paused"?"на паузе":status==="rest"?"день без отметки по расписанию":challengeStatusLabel(status));
- return'<button class="challenge-tile '+classes+(current?" is-current":"")+(future?" is-future":"")+'" data-challenge-day="'+date+'" aria-label="'+esc(label)+'" '+(disabled?"disabled":"")+'><span class="challenge-tile-number">'+(day||fromKey(date).getDate())+'</span><span class="challenge-tile-mark">'+mark+'</span></button>';
+ return'<button class="challenge-tile '+classes+(current?" is-current":"")+(future?" is-future":"")+'" data-challenge-day="'+date+'" aria-label="'+esc(label)+'" '+(disabled?"disabled":"")+'><span class="challenge-tile-number">'+fromKey(date).getDate()+'</span><span class="challenge-tile-mark">'+mark+'</span></button>';
 }
 async function persistChallengeMutation(ch,mutate,message){
  const before=JSON.parse(JSON.stringify(db.challenges||[]));
@@ -1020,12 +1028,13 @@ async function persistChallengeMutation(ch,mutate,message){
  catch(error){db.challenges=before;console.error(error);alert(message||"Не удалось сохранить изменения челленджа. Изменения отменены.");return false}
 }
 function challengeCalendarMarkup(ch,expanded){
- const end=challengeEffectiveEndDate(ch),to=expanded?end:(end<shift(ch.startDate,29)?end:shift(ch.startDate,29)),months=[];
+ const end=challengeEffectiveEndDate(ch),to=expanded?end:(end<shift(ch.startDate,29)?end:shift(ch.startDate,29)),months=[],weekdays=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
  for(let month=monthKey(ch.startDate);month<=monthKey(to);){
   const [year,monthNumber]=month.split("-").map(Number),first=dateKey(new Date(year,monthNumber-1,1,12)),last=dateKey(new Date(year,monthNumber,0,12)),periodStart=first>ch.startDate?first:ch.startDate,periodEnd=last<to?last:to,offset=(fromKey(periodStart).getDay()+6)%7,cells=[];
-  for(let i=0;i<offset;i++)cells.push('<div class="challenge-calendar-blank"></div>');
+  for(let i=0;i<offset;i++)cells.push('<div class="challenge-calendar-blank" aria-hidden="true"></div>');
   for(let date=periodStart;date<=periodEnd;date=shift(date,1))cells.push(challengeTile(ch,date));
-  months.push('<section class="challenge-calendar-month"><h3>'+new Intl.DateTimeFormat("ru-RU",{month:"long",year:"numeric"}).format(fromKey(periodStart))+'</h3><div class="challenge-grid">'+cells.join("")+'</div></section>');
+  const weekdayHead='<div class="challenge-weekdays" aria-hidden="true">'+weekdays.map(day=>'<span>'+day+'</span>').join("")+'</div>';
+  months.push('<section class="challenge-calendar-month"><h3>'+new Intl.DateTimeFormat("ru-RU",{month:"long",year:"numeric"}).format(fromKey(periodStart))+'</h3>'+weekdayHead+'<div class="challenge-grid">'+cells.join("")+'</div></section>');
   month=monthKey(shift(last,1));
  }
  return months.join("");
