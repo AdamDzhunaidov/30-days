@@ -1198,7 +1198,7 @@ function renderChallengeDetail(ch){
   try{await save(true);selectedChallengeId=copy.id;challengeCalendarExpanded=false;renderChallengeDetail(copy)}
   catch(error){db.challenges=before;alert("Не удалось создать копию челленджа. Изменения отменены.");console.error(error)}
  });
- bindNav();
+ bindChallengeQuickActions();bindNav();
 }
 
 function renderDay(){const d=getDay(selectedDate),p=progress(d),isFuture=selectedDate>today();let body="";
