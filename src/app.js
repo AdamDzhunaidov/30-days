@@ -2,6 +2,7 @@ import { computeMetricGridPlacements } from "./metric-grid.mjs";
 import { shiftChallengeTimelineData } from "./challenge-timeline.mjs";
 import { buildWeeklyPeriods, normaliseWeeklyTargets, weekStart, weeklyTargetForWeek } from "./challenge-weekly-targets.mjs";
 import { calculateChallengeStats } from "./challenge-stats.mjs";
+import { finaliseDayTasks } from "./day-completion.mjs";
 const SECTION_SEED=[{id:"morning",name:"Утро",icon:"🌅",tasks:[]},{id:"work",name:"Работа",icon:"💼",tasks:[]},{id:"personal",name:"Личное",icon:"👤",tasks:[]},{id:"activity",name:"Активность",icon:"💪",tasks:[]},{id:"growth",name:"Саморазвитие",icon:"📚",tasks:[]},{id:"evening",name:"Вечер",icon:"🌆",tasks:[]}];
 const TASK_RECOMMENDATIONS={morning:[{name:"Проснуться и встать",icon:"🌅"},{name:"Утренняя молитва или тихое время",icon:"🤲"},{name:"Заправить кровать",icon:"🛏️"},{name:"Умыться",icon:"💧"},{name:"Почистить зубы",icon:"🪥"},{name:"Принять душ",icon:"🚿"},{name:"Уход за собой",icon:"🧴"},{name:"Завтрак",icon:"🍳"},{name:"Прочитать несколько страниц",icon:"📖"},{name:"Составить план на день",icon:"📝"}],evening:[{name:"Прогулка после ужина",icon:"🚶"},{name:"Вечерний уход",icon:"🧴"},{name:"Подвести итоги дня",icon:"📓"},{name:"Подготовить вещи на завтра",icon:"🎒"},{name:"Подготовиться ко сну",icon:"🌙"}]};
 const HABIT_RECOMMENDATIONS=[{name:"Питание",icon:"🥗"},{name:"Режим сна",icon:"🌙"},{name:"Физическая активность",icon:"💪"},{name:"Контроль контента",icon:"📵"},{name:"Без вредных привычек",icon:"🌱"}];
@@ -14,7 +15,7 @@ const key="30days-data-v1",DB_NAME="30days-local",CURRENT_SCHEMA_VERSION=9;
 const BACKGROUND_DB_NAME="30days-assets",BACKGROUND_PREF_KEY="30days-background-settings-v1",BACKGROUND_FALLBACK_KEY="30days-background-image-v1";
 const CHALLENGE_DEMO_KEY="30days-challenge-demo-hidden-v1";
 const CHALLENGE_MILESTONE_KEY="30days-challenge-milestones-v1";
-let db=emptyDB(),idb=null,backgroundDB=null,backgroundObjectUrl=null,backgroundSettings={mode:"none",preset:"aurora",dim:62},storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today()),selectedChallengeId=null,challengeCalendarExpanded=false;
+let db=emptyDB(),idb=null,backgroundDB=null,backgroundObjectUrl=null,backgroundSettings={mode:"photo",photo:"userWinter",preset:"aurora",dim:20},storageMode="local",selectedDate=today(),screen="day",calendarMonth=monthKey(today()),selectedHabitId=null,habitCalendarMonth=monthKey(today()),selectedChallengeId=null,challengeCalendarExpanded=false;
 const app=document.querySelector("#app");let detailsOpen={metrics:false,reflection:false};
 const THEME_STORAGE_KEY="30days-theme";
 const THEME_VALUES=["system","light","dark"];
@@ -351,6 +352,13 @@ function migrateData(source){
 }
 function loadLegacy(){try{const v=JSON.parse(localStorage.getItem(key));return v&&typeof v==="object"?v:emptyDB()}catch{return emptyDB()}}
 
+const WALLPAPER_PHOTOS={
+ userWinter:'url("./assets/wallpapers/user-winter.jpg")',
+ snowyForest:'url("https://images.unsplash.com/photo-1796110833334-1770f860d753?auto=format&fit=crop&fm=jpg&q=78&w=1400")',
+ frozenLake:'url("https://images.unsplash.com/photo-1792156772205-9b8ca05a5e76?auto=format&fit=crop&fm=jpg&q=78&w=1400")',
+ alpineLake:'url("https://images.unsplash.com/photo-1792200690550-3f096cc81070?auto=format&fit=crop&fm=jpg&q=78&w=1400")',
+ mountainValley:'url("https://images.unsplash.com/photo-1783586885146-2389f652147d?auto=format&fit=crop&fm=jpg&q=78&w=1400")'
+};
 const WALLPAPER_PRESETS={
  aurora:"radial-gradient(ellipse at 18% 18%,rgba(36,190,160,.42),transparent 42%),radial-gradient(ellipse at 82% 28%,rgba(91,105,218,.36),transparent 44%),linear-gradient(145deg,#101C28,#172B36 55%,#111923)",
  ocean:"radial-gradient(ellipse at 20% 20%,rgba(37,148,190,.48),transparent 46%),radial-gradient(ellipse at 80% 75%,rgba(28,112,150,.36),transparent 44%),linear-gradient(145deg,#101E2B,#142F3D)",
@@ -359,14 +367,15 @@ const WALLPAPER_PRESETS={
  graphite:"radial-gradient(ellipse at 50% 0%,rgba(111,133,145,.24),transparent 52%),linear-gradient(145deg,#121A20,#202A32)"
 };
 function normaliseBackgroundSettings(source){
- const value=isRecord(source)?source:{},mode=["none","preset","image"].includes(value.mode)?value.mode:"none";
+ const value=isRecord(source)?source:{},mode=["none","preset","image","photo"].includes(value.mode)?value.mode:"photo";
  const preset=Object.prototype.hasOwnProperty.call(WALLPAPER_PRESETS,value.preset)?value.preset:"aurora";
- const dim=Number.isFinite(Number(value.dim))?Math.max(20,Math.min(85,Math.round(Number(value.dim)))):62;
- return{mode,preset,dim};
+ const photo=Object.prototype.hasOwnProperty.call(WALLPAPER_PHOTOS,value.photo)?value.photo:"userWinter";
+ const dim=Number.isFinite(Number(value.dim))?Math.max(0,Math.min(85,Math.round(Number(value.dim)))):20;
+ return{mode,preset,photo,dim};
 }
 function readBackgroundSettings(){
  try{return normaliseBackgroundSettings(JSON.parse(localStorage.getItem(BACKGROUND_PREF_KEY)||"{}"))}
- catch{return{mode:"none",preset:"aurora",dim:62}}
+ catch{return{mode:"photo",preset:"aurora",photo:"userWinter",dim:20}}
 }
 function saveBackgroundSettings(){
  backgroundSettings=normaliseBackgroundSettings(backgroundSettings);
@@ -376,6 +385,7 @@ function applyWallpaperLayer(){
  const mode=backgroundSettings.mode;
  let layer="none";
  if(mode==="preset")layer=WALLPAPER_PRESETS[backgroundSettings.preset]||WALLPAPER_PRESETS.aurora;
+ else if(mode==="photo")layer=WALLPAPER_PHOTOS[backgroundSettings.photo]||WALLPAPER_PHOTOS.userWinter;
  else if(mode==="image"&&backgroundObjectUrl)layer='url("'+backgroundObjectUrl+'")';
  const root=document.documentElement;
  root.classList.toggle("has-wallpaper",mode!=="none"&&(mode!=="image"||!!backgroundObjectUrl));
@@ -560,7 +570,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.60</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.61</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="plannerSettings")return renderPlannerSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
 function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));if(!isRecord(db.challengeSettings))db.challengeSettings={showInPlanner:true};if(typeof db.challengeSettings.showInPlanner!=="boolean")db.challengeSettings.showInPlanner=true;return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -1203,11 +1213,11 @@ function renderChallengeDetail(ch){
 
 function renderDay(){const d=getDay(selectedDate),p=progress(d),isFuture=selectedDate>today();let body="";
 if(!d){body='<section class="panel empty-day"><div class="empty-icon">◷</div><h2>Записи за этот день пока нет</h2><p class="subtle">Пустые дни не считаются выполненными и не заполняются автоматически.</p><button class="primary" data-create-day '+(isFuture?"disabled":"")+'>Создать запись за день</button></section>'}
-else{const dayTaskStats=taskStats((d.sections||[]).flatMap(section=>section.tasks||[])),progressTitle=dayTaskStats.total?dayTaskStats.done+" из "+dayTaskStats.total+" задач выполнено":dayTaskStats.hasTasks?"Нет задач для оценки":"План пока пустой",progressHint=dayTaskStats.total?"Важность задач учитывается в процентах":dayTaskStats.hasTasks?"Все добавленные задачи отмечены как неактуальные":"Добавь задачи в разделы, чтобы начать отслеживание";body='<section class="progress day-progress"><div class="progress-row"><div class="progress-copy"><span class="subtle">Выполнение дня</span><div class="progress-detail">'+progressTitle+'</div></div><strong class="percent">'+(p===null?"—":p+"%")+'</strong></div><div class="track"><div class="fill" style="width:'+(p||0)+'%"></div></div><div class="progress-actions"><span class="progress-note">'+progressHint+'</span><button class="day-finish-action" data-finish-day>'+(d.completedAt?'Итог дня':'Завершить день')+'</button></div></section><div id="sections">'+(d.sections||[]).map(s=>{const stats=taskStats(s.tasks),subtitle=stats.total?stats.done+" из "+stats.total+" выполнено":stats.hasTasks?"Все задачи не актуальны":"Пока нет задач",count=stats.total?stats.done+"/"+stats.total:"";return '<section class="section"><button class="section-head" data-toggle="'+esc(s.id)+'" data-edit-section="'+esc(s.id)+'" aria-expanded="true" aria-controls="list-'+esc(s.id)+'"><span class="section-icon">'+esc(s.icon)+'</span><span class="section-heading"><strong>'+esc(s.name)+'</strong><small>'+subtitle+'</small></span>'+(count?'<span class="section-count">'+count+'</span>':'')+'<span class="chevron">⌄</span></button>'+(stats.percentage===null?'':'<div class="section-progress-track" aria-hidden="true"><div class="section-progress-fill" style="width:'+stats.percentage+'%"></div></div>')+'<div class="task-list" id="list-'+esc(s.id)+'">'+s.tasks.map(t=>'<div class="task '+(t.done?"done":t.status==="na"?"na":"")+'" role="button" tabindex="0" aria-label="'+(t.status==="na"?"Вернуть задачу в план: ":t.done?"Снять отметку: ":"Отметить задачу: ")+esc(t.name)+'" aria-pressed="'+(t.done?"true":"false")+'" aria-keyshortcuts="F2" aria-description="Enter или Пробел — отметить; F2 или удержание — редактировать." data-task-row="'+esc(s.id)+'|'+esc(t.id)+'" data-edit-task="'+esc(s.id)+'|'+esc(t.id)+'"><span class="check '+(t.done?"done":"")+'">'+(t.done?"✓":"")+'</span><span class="task-main">'+(t.icon?'<span class="task-icon">'+esc(t.icon)+'</span>':'')+'<span class="task-name">'+esc(t.name)+'</span>'+(t.time?'<small class="task-time">'+esc(t.time)+'</small>':'')+'</span></div>').join("")+(['morning','work','personal','activity','growth','evening'].includes(s.id)?'<button class="add" data-add="'+esc(s.id)+'">＋ Добавить задачу</button>':"")+'</div></section>'}).join("")+'</div><button class="secondary full" data-save-template>Сохранить этот день как шаблон</button>'+(db.habitsEnabled?'<section class="panel"><div class="panel-heading"><h2>Ключевые привычки</h2><button class="mini" data-add-day-habit>＋ Добавить</button></div>'+(d.habitDefinitions||[]).filter(h=>h.active!==false&&habitIsScheduled(h,selectedDate)).map(h=>{const entry=getHabitEntry(selectedDate,h.id),status=entry.status||"pending";return '<div class="habit" data-habit-row="'+esc(h.id)+'"><button type="button" class="habit-main" data-habit-toggle="'+esc(h.id)+'" aria-label="'+esc(h.name)+': '+habitStatusLabel(status)+'. Нажми, чтобы изменить отметку'+'" aria-pressed="'+(status==="done"?"true":"false")+'"><span class="habit-status-mark '+(status==="done"?"done":status==="missed"?"missed":status==="skipped"?"skipped":"pending")+'" aria-hidden="true">'+(status==="done"?"✓":status==="missed"?"×":status==="skipped"?"–":"")+'</span><span class="habit-icon">'+esc(h.icon||'•')+'</span><span class="habit-name">'+esc(h.name)+'</span><span class="habit-state-label">'+habitStatusLabel(status)+'</span></button><button type="button" class="habit-menu-btn" data-habit-menu="'+esc(h.id)+'" aria-label="Действия: '+esc(h.name)+'" title="Действия">⋯</button></div>'}).join("")+'</section>':'')+metricsPanelMarkup(d)+reflectionPanelMarkup(d)}
+else{const dayTaskStats=taskStats((d.sections||[]).flatMap(section=>section.tasks||[])),progressTitle=dayTaskStats.total?dayTaskStats.done+" из "+dayTaskStats.total+" задач выполнено":dayTaskStats.hasTasks?"Нет задач для оценки":"План пока пустой",progressHint=dayTaskStats.total?"Важность задач учитывается в процентах":dayTaskStats.hasTasks?"Все добавленные задачи отмечены как неактуальные":"Добавь задачи в разделы, чтобы начать отслеживание";body='<section class="progress day-progress"><div class="progress-row"><div class="progress-copy"><span class="subtle">Выполнение дня</span><div class="progress-detail">'+progressTitle+'</div></div><strong class="percent">'+(p===null?"—":p+"%")+'</strong></div><div class="track"><div class="fill" style="width:'+(p||0)+'%"></div></div><div class="progress-actions"><span class="progress-note">'+progressHint+'</span><button class="day-finish-action" data-finish-day>'+(d.completedAt?'Итог дня':'Завершить день')+'</button></div></section><div id="sections">'+(d.sections||[]).map(s=>{const stats=taskStats(s.tasks),subtitle=stats.total?stats.done+" из "+stats.total+" выполнено":stats.hasTasks?"Все задачи не актуальны":"Пока нет задач",count=stats.total?stats.done+"/"+stats.total:"";return '<section class="section"><button class="section-head" data-toggle="'+esc(s.id)+'" data-edit-section="'+esc(s.id)+'" aria-expanded="true" aria-controls="list-'+esc(s.id)+'"><span class="section-icon">'+esc(s.icon)+'</span><span class="section-heading"><strong>'+esc(s.name)+'</strong><small>'+subtitle+'</small></span>'+(count?'<span class="section-count">'+count+'</span>':'')+'<span class="chevron">⌄</span></button>'+(stats.percentage===null?'':'<div class="section-progress-track" aria-hidden="true"><div class="section-progress-fill" style="width:'+stats.percentage+'%"></div></div>')+'<div class="task-list" id="list-'+esc(s.id)+'">'+s.tasks.map(t=>'<div class="task '+(t.done?"done":t.status==="na"?"na":t.status==="missed"||d.completedAt?"missed":"")+'" role="button" tabindex="0" aria-label="'+(t.status==="na"?"Вернуть задачу в план: ":t.done?"Снять отметку: ":"Отметить задачу: ")+esc(t.name)+'" aria-pressed="'+(t.done?"true":"false")+'" aria-keyshortcuts="F2" aria-description="Enter или Пробел — отметить; F2 или удержание — редактировать." data-task-row="'+esc(s.id)+'|'+esc(t.id)+'" data-edit-task="'+esc(s.id)+'|'+esc(t.id)+'"><span class="check '+(t.done?"done":t.status==="missed"||d.completedAt&&t.status!=="na"?"missed":"")+'">'+(t.done?"✓":t.status==="missed"||d.completedAt&&t.status!=="na"?"×":"")+'</span><span class="task-main">'+(t.icon?'<span class="task-icon">'+esc(t.icon)+'</span>':'')+'<span class="task-name">'+esc(t.name)+'</span>'+(t.time?'<small class="task-time">'+esc(t.time)+'</small>':'')+'</span></div>').join("")+(['morning','work','personal','activity','growth','evening'].includes(s.id)?'<button class="add" data-add="'+esc(s.id)+'">＋ Добавить задачу</button>':"")+'</div></section>'}).join("")+'</div><button class="secondary full" data-save-template>Сохранить этот день как шаблон</button>'+(db.habitsEnabled?'<section class="panel"><div class="panel-heading"><h2>Ключевые привычки</h2><button class="mini" data-add-day-habit>＋ Добавить</button></div>'+(d.habitDefinitions||[]).filter(h=>h.active!==false&&habitIsScheduled(h,selectedDate)).map(h=>{const entry=getHabitEntry(selectedDate,h.id),status=entry.status||"pending";return '<div class="habit" data-habit-row="'+esc(h.id)+'"><button type="button" class="habit-main" data-habit-toggle="'+esc(h.id)+'" aria-label="'+esc(h.name)+': '+habitStatusLabel(status)+'. Нажми, чтобы изменить отметку'+'" aria-pressed="'+(status==="done"?"true":"false")+'"><span class="habit-status-mark '+(status==="done"?"done":status==="missed"?"missed":status==="skipped"?"skipped":"pending")+'" aria-hidden="true">'+(status==="done"?"✓":status==="missed"?"×":status==="skipped"?"–":"")+'</span><span class="habit-icon">'+esc(h.icon||'•')+'</span><span class="habit-name">'+esc(h.name)+'</span><span class="habit-state-label">'+habitStatusLabel(status)+'</span></button><button type="button" class="habit-menu-btn" data-habit-menu="'+esc(h.id)+'" aria-label="Действия: '+esc(h.name)+'" title="Действия">⋯</button></div>'}).join("")+'</section>':'')+metricsPanelMarkup(d)+reflectionPanelMarkup(d)}
 if(d){body=body.replace('</section><div id="sections">','</section>'+dailyChallengeActionsMarkup(selectedDate)+'<div id="sections">')}else{body+=dailyChallengeActionsMarkup(selectedDate)}
 app.innerHTML='<main class="shell">'+header("Ежедневник")+'<div class="date-tools"><button class="icon-btn" data-prev aria-label="Предыдущий день">‹</button><button class="date-open" data-calendar>'+fmt(selectedDate,{day:"numeric",month:"long",year:"numeric"})+' <span>▦</span></button><button class="icon-btn" data-next aria-label="Следующий день" '+(selectedDate>=today()?"disabled":"")+'>›</button></div>'+body+nav()+'</main>';
 bindChallengeQuickActions();app.querySelector("[data-prev]").onclick=()=>{selectedDate=shift(selectedDate,-1);render()};app.querySelector("[data-next]").onclick=()=>{if(selectedDate<today()){selectedDate=shift(selectedDate,1);render()}};app.querySelector("[data-calendar]").onclick=()=>{calendarMonth=monthKey(selectedDate);screen="calendar";render()};app.querySelector("[data-create-day]")?.addEventListener("click",()=>{getDay(selectedDate,true);render()});
-app.querySelectorAll("[data-task-row]").forEach(row=>{const toggle=()=>{const [sid,id]=row.dataset.taskRow.split("|"),t=getDay().sections.find(s=>s.id===sid)?.tasks.find(x=>x.id===id);if(!t)return;if(t.status==="na"){t.status="pending";t.done=false}else{t.done=!t.done;t.status=t.done?"done":"pending"}save();render()};row.onclick=toggle;row.onkeydown=e=>{if(e.key==="F2"){e.preventDefault();const [sid,id]=row.dataset.taskRow.split("|");editDayTask(sid,id);return}if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}}});
+app.querySelectorAll("[data-task-row]").forEach(row=>{const toggle=()=>{const [sid,id]=row.dataset.taskRow.split("|"),t=getDay().sections.find(s=>s.id===sid)?.tasks.find(x=>x.id===id);if(!t)return;if(t.status==="na"){t.status=getDay(selectedDate)?.completedAt?"missed":"pending";t.done=false}else{t.done=!t.done;t.status=t.done?"done":getDay(selectedDate)?.completedAt?"missed":"pending"}save();render()};row.onclick=toggle;row.onkeydown=e=>{if(e.key==="F2"){e.preventDefault();const [sid,id]=row.dataset.taskRow.split("|");editDayTask(sid,id);return}if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}}});
 app.querySelectorAll("[data-habit-toggle]").forEach(button=>button.onclick=async()=>{const id=button.dataset.habitToggle,current=getHabitEntry(selectedDate,id),next=current.status==="done"?"pending":"done";if(await persistHabitEntry(selectedDate,id,next,current.note||""))render()});app.querySelectorAll("[data-habit-menu]").forEach(button=>button.onclick=()=>{
  const id=button.dataset.habitMenu,habit=habitProfile(id)||(d.habitDefinitions||[]).find(item=>item.id===id);if(!habit)return;
  const registered=habitProfile(id),archived=registered&&(registered.status==="archived"||registered.active===false);
@@ -1773,12 +1783,13 @@ async function resetPersonalData(){
  }
 }
 function wallpaperPreviewStyle(){
- const layer=backgroundSettings.mode==="image"&&backgroundObjectUrl?'url("'+backgroundObjectUrl+'")':backgroundSettings.mode==="preset"?(WALLPAPER_PRESETS[backgroundSettings.preset]||WALLPAPER_PRESETS.aurora):"linear-gradient(145deg,#1D242C,#111923)";
+ const layer=backgroundSettings.mode==="image"&&backgroundObjectUrl?'url("'+backgroundObjectUrl+'")':backgroundSettings.mode==="photo"?(WALLPAPER_PHOTOS[backgroundSettings.photo]||WALLPAPER_PHOTOS.userWinter):backgroundSettings.mode==="preset"?(WALLPAPER_PRESETS[backgroundSettings.preset]||WALLPAPER_PRESETS.aurora):"linear-gradient(145deg,#1D242C,#111923)";
  return "background-image:linear-gradient(rgba(8,14,20,"+(backgroundSettings.dim/100)+"),rgba(8,14,20,"+(backgroundSettings.dim/100)+")),"+layer;
 }
 function wallpaperSettingsMarkup(){
  const presets=[["aurora","Северное сияние"],["ocean","Глубина"],["violet","Сумерки"],["ember","Тёплый свет"],["graphite","Графит"]];
- return '<div class="wallpaper-settings"><div class="wallpaper-subheading"><h3>Фон приложения</h3><span class="appearance-kicker">На всех экранах</span></div><p class="subtle">Выбери художественный фон или фотографию. Настройка применяется к ежедневнику, челленджам, аналитике и настройкам.</p><div class="wallpaper-preview" id="wallpaper-preview" style="'+wallpaperPreviewStyle()+'"><span>30 DAYS</span><strong>'+(backgroundSettings.mode==="image"?"Твой фон":backgroundSettings.mode==="preset"?"Художественный фон":"Стандартный фон")+'</strong><small>Предпросмотр оформления</small></div><div class="wallpaper-presets">'+presets.map(([value,label])=>'<button type="button" class="wallpaper-preset '+(backgroundSettings.mode==="preset"&&backgroundSettings.preset===value?"is-selected":"")+'" data-wallpaper-preset="'+value+'" aria-pressed="'+(backgroundSettings.mode==="preset"&&backgroundSettings.preset===value)+'"><span class="wallpaper-swatch swatch-'+value+'"></span><small>'+label+'</small></button>').join("")+'</div><label class="file-button wallpaper-upload" for="wallpaper-file"><span>＋</span> Загрузить фотографию</label><input id="wallpaper-file" type="file" accept="image/*" hidden><div class="wallpaper-dim-row"><label for="wallpaper-dim">Затемнение фона</label><strong id="wallpaper-dim-value">'+backgroundSettings.dim+'%</strong></div><input id="wallpaper-dim" class="wallpaper-slider" type="range" min="20" max="85" step="1" value="'+backgroundSettings.dim+'"><div class="wallpaper-dim-labels"><small>Больше изображения</small><small>Выше контраст текста</small></div><button type="button" class="secondary full" id="wallpaper-clear" '+(backgroundSettings.mode==="none"?"disabled":"")+'>Вернуть стандартный фон</button><p class="subtle settings-save-status" id="wallpaper-status" role="status" aria-live="polite">Изображение сжимается и хранится локально на этом устройстве. Оно включается в резервную копию.</p></div>';
+ const photos=[["userWinter","Зимние горы"],["snowyForest","Зимний лес"],["frozenLake","Ледяное озеро"],["alpineLake","Альпийское озеро"],["mountainValley","Горная долина"]];
+ return '<div class="wallpaper-settings"><div class="wallpaper-subheading"><h3>Фон приложения</h3><span class="appearance-kicker">На всех экранах</span></div><p class="subtle">Выбери один из пяти художественных фонов, пять фотографий или загрузи собственное изображение. Настройка применяется ко всему приложению.</p><div class="wallpaper-preview" id="wallpaper-preview" style="'+wallpaperPreviewStyle()+'"><span>30 DAYS</span><strong>'+(backgroundSettings.mode==="image"?"Твоя фотография":backgroundSettings.mode==="photo"?"Природа":backgroundSettings.mode==="preset"?"Художественный фон":"Стандартный фон")+'</strong><small>Предпросмотр оформления</small></div><div class="wallpaper-group-label">Художественные фоны</div><div class="wallpaper-presets">'+presets.map(([value,label])=>'<button type="button" class="wallpaper-preset '+(backgroundSettings.mode==="preset"&&backgroundSettings.preset===value?"is-selected":"")+'" data-wallpaper-preset="'+value+'" aria-pressed="'+(backgroundSettings.mode==="preset"&&backgroundSettings.preset===value)+'"><span class="wallpaper-swatch swatch-'+value+'"></span><small>'+label+'</small></button>').join("")+'</div><div class="wallpaper-group-label">Фотографии природы</div><div class="wallpaper-presets wallpaper-photo-presets">'+photos.map(([value,label])=>'<button type="button" class="wallpaper-preset wallpaper-photo-preset '+(backgroundSettings.mode==="photo"&&backgroundSettings.photo===value?"is-selected":"")+'" data-wallpaper-photo="'+value+'" aria-pressed="'+(backgroundSettings.mode==="photo"&&backgroundSettings.photo===value)+'"><span class="wallpaper-photo-thumb photo-'+value+'"></span><small>'+label+'</small></button>').join("")+'</div><label class="file-button wallpaper-upload" for="wallpaper-file"><span>＋</span> Загрузить свою фотографию</label><input id="wallpaper-file" type="file" accept="image/*" hidden><div class="wallpaper-dim-row"><label for="wallpaper-dim">Затемнение фона</label><strong id="wallpaper-dim-value">'+backgroundSettings.dim+'%</strong></div><input id="wallpaper-dim" class="wallpaper-slider" type="range" min="0" max="85" step="1" value="'+backgroundSettings.dim+'"><div class="wallpaper-dim-labels"><small>Без затемнения</small><small>Выше контраст текста</small></div><button type="button" class="secondary full" id="wallpaper-clear" '+(backgroundSettings.mode==="none"?"disabled":"")+'>Вернуть стандартный фон</button><p class="subtle settings-save-status" id="wallpaper-status" role="status" aria-live="polite">Выбранный фон сохраняется на этом устройстве. Собственные фотографии включаются в резервную копию.</p></div>';
 }
 
 function bindWallpaperSettings(){
@@ -1791,11 +1802,19 @@ function bindWallpaperSettings(){
    const selected=backgroundSettings.mode==="preset"&&backgroundSettings.preset===button.dataset.wallpaperPreset;
    button.classList.toggle("is-selected",selected);button.setAttribute("aria-pressed",String(selected));
   });
+  app.querySelectorAll("[data-wallpaper-photo]").forEach(button=>{
+   const selected=backgroundSettings.mode==="photo"&&backgroundSettings.photo===button.dataset.wallpaperPhoto;
+   button.classList.toggle("is-selected",selected);button.setAttribute("aria-pressed",String(selected));
+  });
   if(clear)clear.disabled=backgroundSettings.mode==="none";
  };
  app.querySelectorAll("[data-wallpaper-preset]").forEach(button=>button.onclick=()=>{
   backgroundSettings.mode="preset";backgroundSettings.preset=button.dataset.wallpaperPreset;
   try{saveBackgroundSettings();applyWallpaperLayer();refresh();show("Фон применён ко всему приложению.")}catch(error){show("Не удалось сохранить настройку фона.",true)}
+ });
+ app.querySelectorAll("[data-wallpaper-photo]").forEach(button=>button.onclick=()=>{
+  backgroundSettings.mode="photo";backgroundSettings.photo=button.dataset.wallpaperPhoto;
+  try{saveBackgroundSettings();applyWallpaperLayer();refresh();show("Фотография применена ко всему приложению.")}catch(error){show("Не удалось сохранить настройку фона.",true)}
  });
  slider.oninput=()=>{
   const previous=backgroundSettings.dim,next=Number(slider.value);
@@ -1966,6 +1985,31 @@ function renderSettings(){
  app.querySelector("[data-open-calendar]").onclick=()=>{calendarMonth=monthKey(selectedDate);screen="calendar";render()};bindNav();
 }
 
+async function finishDay(day){
+ if(!day||day.completedAt)return;
+ if(day.date>today()){alert("Будущий день нельзя завершить.");return}
+ const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),stats=taskStats(tasks);
+ const notRelevant=tasks.filter(task=>task.status==="na").length;
+ const pending=tasks.filter(task=>task.status!=="na"&&!task.done&&!["done","missed"].includes(task.status)).length;
+ const pct=stats.percentage===null?"—":stats.percentage+"%";
+ const el=modal('<div class="day-report-kicker">30 DAYS · ЗАВЕРШЕНИЕ ДНЯ</div><h2>Завершить день?</h2><p class="subtle">'+fmt(day.date,{weekday:"long",day:"numeric",month:"long"})+'</p><div class="day-completion-hero"><strong>'+pct+'</strong><span>Выполнение плана</span></div><div class="day-completion-stats"><div><strong>'+stats.done+'</strong><small>Выполнено</small></div><div><strong>'+pending+'</strong><small>Не выполнено</small></div><div><strong>'+notRelevant+'</strong><small>Неактуально</small></div></div><p class="day-completion-note">После подтверждения незавершённые задачи будут отмечены как невыполненные. Неактуальные задачи останутся вне расчёта. Показатели дня и личные заметки не будут автоматически помечены как пропущенные.</p><div class="day-completion-actions"><button type="button" class="primary" id="day-finish-confirm">Завершить день</button><button type="button" class="secondary" id="day-finish-cancel">Вернуться к плану</button></div>');
+ const confirmButton=el.querySelector("#day-finish-confirm"),cancelButton=el.querySelector("#day-finish-cancel");
+ cancelButton.onclick=()=>el.remove();
+ confirmButton.onclick=async()=>{
+  confirmButton.disabled=true;cancelButton.disabled=true;confirmButton.textContent="Завершаем…";
+  const before=JSON.parse(JSON.stringify(day));
+  try{
+   for(const section of day.sections||[])section.tasks=finaliseDayTasks(section.tasks||[]);
+   day.completedAt=new Date().toISOString();day.updatedAt=day.completedAt;
+   await save(true);el.remove();render();showDayReport(day);
+  }catch(error){
+   db.days[day.date]=before;
+   confirmButton.disabled=false;cancelButton.disabled=false;confirmButton.textContent="Завершить день";
+   const message=document.createElement("p");message.className="form-error";message.textContent="Не удалось завершить день. Все изменения отменены.";el.querySelector(".day-completion-actions").before(message);
+   console.error(error);
+  }
+ };
+}
 function showDayReport(day){
  const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.filter(task=>task.status==="missed"||(!task.done&&task.status!=="done"&&day.completedAt)),notRelevant=tasks.length-eligible.length,pct=progress(day),habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length,visibleMetrics=(db.metricDefinitions||[]).filter(def=>def.visible!==false),metricsFilled=metricFilledCount(day),sleep=parseSleepMetric(day.metrics?.sleep),sleepText=sleep.start&&sleep.end?sleepDurationText(sleep.start,sleep.end).replace(" сна",""):"—";
  const readingDef=[...(db.metricDefinitions||[]),...(db.metricDefinitionArchive||[])].find(def=>def.id==="quran"),readingMode=readingDef?.mode||"pages",readingParts=[];
@@ -2017,7 +2061,7 @@ function openDayTaskMenu(sid,id){
  const row=app.querySelector('[data-task-row="'+CSS.escape(sid+"|"+id)+'"]');
  const rect=row?.getBoundingClientRect();
  const menu=document.createElement("div");menu.className="task-action-popover";menu.setAttribute("role","menu");menu.setAttribute("aria-label","Действия с задачей");
- menu.innerHTML='<button type="button" role="menuitem" data-task-action-edit><span aria-hidden="true">✎</span>Изменить</button><button type="button" role="menuitem" class="is-danger" data-task-action-delete><span aria-hidden="true">⌫</span>Удалить</button>';
+ menu.innerHTML='<button type="button" role="menuitem" data-task-action-edit><span aria-hidden="true">✎</span>Изменить</button><button type="button" role="menuitem" data-task-action-na><span aria-hidden="true">◌</span>'+(task.status==="na"?"Вернуть в план":"Неактуально")+'</button><button type="button" role="menuitem" class="is-danger" data-task-action-delete><span aria-hidden="true">⌫</span>Удалить из дня</button>';
  document.body.append(menu);
  const width=menu.offsetWidth||176,height=menu.offsetHeight||104,gap=8;
  let left=rect?rect.right-width:window.innerWidth-width-16;
@@ -2031,6 +2075,14 @@ function openDayTaskMenu(sid,id){
  const escape=event=>{if(event.key==="Escape")close()};
  requestAnimationFrame(()=>{document.addEventListener("pointerdown",outside,true);document.addEventListener("keydown",escape)});
  menu.querySelector("[data-task-action-edit]").onclick=()=>{close();editDayTask(sid,id)};
+ menu.querySelector("[data-task-action-na]").onclick=async()=>{
+  const latest=getDay(selectedDate)?.sections?.find(item=>item.id===sid),current=latest?.tasks?.find(item=>item.id===id);
+  if(!latest||!current){close();return}
+  const before=JSON.parse(JSON.stringify(current));
+  current.status=current.status==="na"?(getDay(selectedDate)?.completedAt?"missed":"pending"):"na";current.done=false;
+  try{await save(true);close();render()}
+  catch(error){Object.assign(current,before);console.error(error);alert("Не удалось изменить статус задачи. Изменения отменены.")}
+ };
  menu.querySelector("[data-task-action-delete]").onclick=async()=>{
   const latest=getDay(selectedDate)?.sections?.find(item=>item.id===sid),current=latest?.tasks?.find(item=>item.id===id);
   if(!latest||!current){close();return}
