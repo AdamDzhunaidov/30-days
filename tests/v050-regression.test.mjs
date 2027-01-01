@@ -132,6 +132,30 @@ test("challenge quick actions use the same persistent entry path as the habit li
   assert.ok(app.includes("dailyChallengeActionsMarkup(selectedDate)"));
 });
 
+test("challenge system keeps immediate schedules, complete persistence and coordinated planner controls", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const stats = readFileSync(new URL("../src/challenge-stats.mjs", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  assert.ok(!app.includes("nextScheduleEffectiveDate"));
+  assert.ok(app.includes("CURRENT_SCHEMA_VERSION=9"));
+  assert.ok(app.includes("weeklyTargets=normaliseWeeklyTargets(source.weeklyTargets)"));
+  assert.ok(app.includes("sortOrder,linkedHabitId"));
+  assert.ok(app.includes("challengeSettings.showInPlanner"));
+  assert.ok(app.includes("id=\"challenges-in-planner\""));
+  assert.ok(app.includes('data-challenge-menu-up'));
+  assert.ok(app.includes('data-challenge-menu-down'));
+  assert.ok(app.includes('list.addEventListener("touchstart"'));
+  assert.ok(app.includes('list.addEventListener("touchmove"'));
+  assert.ok(app.includes("challengeRulesMarkup(ch)"));
+  assert.ok(app.includes("excerpt"));
+  assert.ok(stats.includes("creditedDone"));
+  assert.ok(stats.includes("weeklyTargets"));
+  assert.ok(css.includes(".challenge-tile.is-future"));
+  assert.ok(css.includes(".challenge-tile.is-rest"));
+  assert.ok(css.includes(".challenge-status-action.is-done.is-selected"));
+  assert.ok(css.includes(".challenge-rules[open]>summary>b::after"));
+});
+
 test("challenge editor explains the two tracking modes in plain language", () => {
   const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
   assert.ok(app.includes("Отдельный учёт — только в челлендже"));
