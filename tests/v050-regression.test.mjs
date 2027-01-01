@@ -166,6 +166,13 @@ test("challenge milestones are shown once and only after progress increases", ()
   assert.ok(css.includes(".challenge-milestone-toast.is-visible"));
 });
 
+test("challenge detail page exposes the same one-tap three-state controls", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes('(challengeCanQuickMark(ch,today())?'));
+  assert.ok(app.includes('challengeQuickActionMarkup(ch,today())'));
+  assert.ok(app.includes("bindChallengeQuickActions();bindNav();"));
+});
+
 test("challenge editor explains the two tracking modes in plain language", () => {
   const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
   assert.ok(app.includes("Отдельный учёт — только в челлендже"));
