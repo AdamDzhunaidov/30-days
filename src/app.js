@@ -374,8 +374,13 @@ function normaliseBackgroundSettings(source){
  return{mode,preset,photo,dim};
 }
 function readBackgroundSettings(){
- try{return normaliseBackgroundSettings(JSON.parse(localStorage.getItem(BACKGROUND_PREF_KEY)||"{}"))}
- catch{return{mode:"photo",preset:"aurora",photo:"userWinter",dim:20}}
+ try{
+  const raw=JSON.parse(localStorage.getItem(BACKGROUND_PREF_KEY)||"null"),settings=normaliseBackgroundSettings(raw||{});
+  if(!raw||raw.mode==="none"||(raw.mode==="preset"&&raw.preset==="aurora"&&Number(raw.dim)===62)){
+   return{...settings,mode:"photo",photo:"userWinter",dim:20};
+  }
+  return settings;
+ }catch{return{mode:"photo",preset:"aurora",photo:"userWinter",dim:20}}
 }
 function saveBackgroundSettings(){
  backgroundSettings=normaliseBackgroundSettings(backgroundSettings);
