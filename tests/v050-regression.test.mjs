@@ -41,6 +41,8 @@ test("daily metrics default to sleep, prayers and energy while other standards a
   assert.ok(app.includes('item.visible=primaryIds.has(item.id)'));
   assert.ok(!app.includes('data-metric-layout="expanded"'));
   assert.ok(!app.includes('>Расширенная · 4 ячейки</option>'));
+  const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  assert.ok(!css.includes("metric-layout-expanded"));
 });
 
 test("metric editor explains value types, conditionally shows settings and renders a live preview", () => {
