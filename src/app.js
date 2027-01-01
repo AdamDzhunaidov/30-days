@@ -1,5 +1,6 @@
 import { computeMetricGridPlacements } from "./metric-grid.mjs";
 import { shiftChallengeTimelineData } from "./challenge-timeline.mjs";
+import { buildWeeklyPeriods, normaliseWeeklyTargets, weekStart, weeklyTargetForWeek } from "./challenge-weekly-targets.mjs";
 const SECTION_SEED=[{id:"morning",name:"Утро",icon:"🌅",tasks:[]},{id:"work",name:"Работа",icon:"💼",tasks:[]},{id:"personal",name:"Личное",icon:"👤",tasks:[]},{id:"activity",name:"Активность",icon:"💪",tasks:[]},{id:"growth",name:"Саморазвитие",icon:"📚",tasks:[]},{id:"evening",name:"Вечер",icon:"🌆",tasks:[]}];
 const TASK_RECOMMENDATIONS={morning:[{name:"Проснуться и встать",icon:"🌅"},{name:"Утренняя молитва или тихое время",icon:"🤲"},{name:"Заправить кровать",icon:"🛏️"},{name:"Умыться",icon:"💧"},{name:"Почистить зубы",icon:"🪥"},{name:"Принять душ",icon:"🚿"},{name:"Уход за собой",icon:"🧴"},{name:"Завтрак",icon:"🍳"},{name:"Прочитать несколько страниц",icon:"📖"},{name:"Составить план на день",icon:"📝"}],evening:[{name:"Прогулка после ужина",icon:"🚶"},{name:"Вечерний уход",icon:"🧴"},{name:"Подвести итоги дня",icon:"📓"},{name:"Подготовить вещи на завтра",icon:"🎒"},{name:"Подготовиться ко сну",icon:"🌙"}]};
 const HABIT_RECOMMENDATIONS=[{name:"Питание",icon:"🥗"},{name:"Режим сна",icon:"🌙"},{name:"Физическая активность",icon:"💪"},{name:"Контроль контента",icon:"📵"},{name:"Без вредных привычек",icon:"🌱"}];
@@ -647,6 +648,25 @@ async function persistChallengeEntry(ch,date,status,note=""){
  try{await save(true);return true}
  catch(error){if(before)records[date]=before;else delete records[date];console.error(error);alert("Не удалось сохранить результат челленджа. Изменения отменены.");return false}
 }
+function challengeWeeklyTarget(ch,week,schedule,availableDays,partial){
+ const saved=normaliseWeeklyTargets(ch.weeklyTargets);
+ if(Object.prototype.hasOwnProperty.call(saved,week))return saved[week];
+ return weeklyTargetForWeek(saved,week,schedule.timesPerWeek,availableDays);
+}
+function challengeWeeklyPeriodsMarkup(startDate,durationDays,target,overrides={}){
+ const periods=buildWeeklyPeriods(startDate,durationDays,target,overrides).filter(period=>period.partial);
+ if(!periods.length)return '<p class="challenge-weekly-note">Все недели полные — цель '+target+' раз в неделю.</p>';
+ return '<div class="challenge-weekly-periods"><div class="challenge-weekly-periods-heading"><strong>Цель в неполные недели</strong><small>Выбери удобное количество выполнений. Любой день недели подходит.</small></div>'+periods.map((period,index)=>'<label class="challenge-weekly-period"><span><strong>'+(periods.length===1?'Единственная неполная неделя':index===0?'Первая неделя':index===periods.length-1?'Последняя неделя':'Неполная неделя')+'</strong><small>'+fmt(period.startDate,{day:"numeric",month:"short"})+' — '+fmt(period.endDate,{day:"numeric",month:"short"})+' · '+period.days+' дн.</small></span><select data-weekly-target="'+period.weekStart+'" aria-label="Цель на '+fmt(period.startDate,{day:"numeric",month:"short"})+' — '+fmt(period.endDate,{day:"numeric",month:"short"})+'">'+Array.from({length:target+1},(_,n)=>'<option value="'+n+'" '+(n===period.target?'selected':'')+'>'+n+(n===1?' раз':n>=2&&n<=4?' раза':' раз')+'</option>').join('')+'</select></label>').join('')+'</div>';
+}
+function syncChallengeWeeklyPeriods(el){
+ const host=el.querySelector("#challenge-weekly-periods");if(!host)return;
+ const type=el.querySelector("#challenge-schedule-type")?.value||"daily",link=el.querySelector("#challenge-link")?.value;
+ const start=el.querySelector("#challenge-start")?.value,duration=Number(el.querySelector("#challenge-duration")?.value),target=Number(el.querySelector("#challenge-times")?.value||3);
+ if(type!=="weekly"||link||!isValidDateKey(start)||!Number.isInteger(duration)||duration<1||duration>3650||!Number.isInteger(target)||target<1||target>7){host.innerHTML="";host.hidden=true;return}
+ const previous={};
+ host.querySelectorAll("[data-weekly-target]").forEach(input=>previous[input.dataset.weeklyTarget]=Number(input.value));
+ host.innerHTML=challengeWeeklyPeriodsMarkup(start,duration,target,previous);host.hidden=false;
+}
 function challengeStats(ch){
  const end=challengeEffectiveEndDate(ch),to=end<today()?end:today();
  let total=0,done=0,missed=0,skipped=0;
@@ -660,7 +680,7 @@ function challengeStats(ch){
    const expectedStart=ch.startDate>week?ch.startDate:week,expectedEnd=end<weekEnd?end:weekEnd;
    let available=0;
    for(let date=expectedStart;date<=expectedEnd;date=shift(date,1))if(!challengeIsPaused(ch,date))available++;
-   if(available){const partial=expectedStart!==week||expectedEnd!==weekEnd||challengePauseDays(ch,expectedStart,shift(expectedEnd,1))>0;total+=partial?Math.max(1,Math.ceil(schedule.timesPerWeek*available/7)):schedule.timesPerWeek}
+   if(available){const partial=expectedStart!==week||expectedEnd!==weekEnd||challengePauseDays(ch,expectedStart,shift(expectedEnd,1))>0;total+=challengeWeeklyTarget(ch,week,schedule,available,partial)}
    for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeScheduleForDate(ch,date).type==="weekly")read(date);
   }else{
    for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeDateScheduled(ch,date)){total++;read(date)}
@@ -682,7 +702,7 @@ function challengeRangeStats(ch,rangeStart,rangeEnd){
   if(schedule.type==="weekly"){
    let available=0;
    for(let date=periodStart;date<=periodEnd;date=shift(date,1))if(!challengeIsPaused(ch,date))available++;
-   if(available){const partial=periodStart!==week||periodEnd!==weekEnd||challengePauseDays(ch,periodStart,shift(periodEnd,1))>0;total+=partial?Math.max(1,Math.ceil(schedule.timesPerWeek*available/7)):schedule.timesPerWeek}
+   if(available){const partial=periodStart!==week||periodEnd!==weekEnd||challengePauseDays(ch,periodStart,shift(periodEnd,1))>0;total+=challengeWeeklyTarget(ch,week,schedule,available,partial)}
    const observedEnd=periodEnd<observedTo?periodEnd:observedTo;
    for(let date=periodStart;date<=observedEnd;date=shift(date,1))if(!challengeIsPaused(ch,date)&&challengeScheduleForDate(ch,date).type==="weekly")read(date);
   }else{
@@ -801,7 +821,7 @@ function openChallengeEditor(id,seed={}){
  '<div class="challenge-editor-block"><label for="challenge-description">Правила и описание <span>необязательно</span></label><textarea id="challenge-description" rows="2" maxlength="1200" placeholder="Что именно считаем выполнением?">'+esc(ch?.description||initial.description||"")+'</textarea></div>'+
  presetMarkup+
  '<div class="challenge-editor-grid"><div class="challenge-editor-block"><label for="challenge-duration">Продолжительность</label><div class="challenge-duration-field"><input id="challenge-duration" type="number" min="1" max="3650" step="1" value="'+durationValue+'"><span>дней</span></div><div class="challenge-duration-presets">'+durationPresets+'</div></div><div class="challenge-editor-block"><label for="challenge-start">Дата начала</label><input id="challenge-start" type="date" value="'+esc(startValue)+'"></div></div>'+
- '<div class="challenge-editor-block"><label>Частота выполнения</label><select id="challenge-schedule-type" class="visually-hidden" aria-hidden="true"><option value="daily" '+(schedule.type==="daily"?"selected":"")+'>Каждый день</option><option value="weekdays" '+(schedule.type==="weekdays"?"selected":"")+'>Выбранные дни недели</option><option value="weekly" '+(schedule.type==="weekly"?"selected":"")+'>Несколько раз в неделю</option></select><div class="challenge-frequency-options" role="group" aria-label="Частота">'+[{value:"daily",label:"Каждый день"},{value:"weekdays",label:"По дням"},{value:"weekly",label:"Раз в неделю"}].map(item=>'<button type="button" class="challenge-frequency-option '+(schedule.type===item.value?"is-selected":"")+'" data-schedule-pick="'+item.value+'" aria-pressed="'+(schedule.type===item.value)+'">'+item.label+'</button>').join("")+'</div><div id="challenge-schedule-fields" '+(ch?.linkedHabitId?"hidden":"")+'><div class="challenge-weekdays-wrap" id="challenge-weekdays-field" '+(schedule.type==="weekdays"?"":"hidden")+'><label>Выбери дни недели</label><div class="weekday-options">'+weekdayMarkup+'</div></div><div class="challenge-weekly-target" id="challenge-times-field" '+(schedule.type==="weekly"?"":"hidden")+'><label for="challenge-times">Цель в неделю</label><div><input id="challenge-times" type="number" min="1" max="7" step="1" value="'+(schedule.timesPerWeek||3)+'"><span>раза</span></div></div></div></div>'+
+ '<div class="challenge-editor-block"><label>Частота выполнения</label><select id="challenge-schedule-type" class="visually-hidden" aria-hidden="true"><option value="daily" '+(schedule.type==="daily"?"selected":"")+'>Каждый день</option><option value="weekdays" '+(schedule.type==="weekdays"?"selected":"")+'>Выбранные дни недели</option><option value="weekly" '+(schedule.type==="weekly"?"selected":"")+'>Несколько раз в неделю</option></select><div class="challenge-frequency-options" role="group" aria-label="Частота">'+[{value:"daily",label:"Каждый день"},{value:"weekdays",label:"По дням"},{value:"weekly",label:"Раз в неделю"}].map(item=>'<button type="button" class="challenge-frequency-option '+(schedule.type===item.value?"is-selected":"")+'" data-schedule-pick="'+item.value+'" aria-pressed="'+(schedule.type===item.value)+'">'+item.label+'</button>').join("")+'</div><div id="challenge-schedule-fields" '+(ch?.linkedHabitId?"hidden":"")+'><div class="challenge-weekdays-wrap" id="challenge-weekdays-field" '+(schedule.type==="weekdays"?"":"hidden")+'><label>Выбери дни недели</label><div class="weekday-options">'+weekdayMarkup+'</div></div><div class="challenge-weekly-target" id="challenge-times-field" '+(schedule.type==="weekly"?"":"hidden")+'><label for="challenge-times">Цель в неделю</label><div><input id="challenge-times" type="number" min="1" max="7" step="1" value="'+(schedule.timesPerWeek||3)+'"><span>раза</span></div></div></div></div><div id="challenge-weekly-periods" '+(schedule.type==="weekly"&&!ch?.linkedHabitId?"":"hidden")+'>'+challengeWeeklyPeriodsMarkup(startValue,durationValue,schedule.timesPerWeek||3,ch?.weeklyTargets||{})+'</div>'+
  '<div class="challenge-editor-block"><label>Цветовая тема</label><div class="challenge-color-options" role="group" aria-label="Цветовая тема">'+colorMarkup+'</div><p class="challenge-color-hint">Цвет выделяет карточку, прогресс и выполненные дни календаря. Статусы ошибок остаются красными.</p><select id="challenge-color" class="visually-hidden" aria-hidden="true">'+colors.map(([value,label])=>'<option value="'+value+'" '+(value===selectedColor?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
  '<div class="challenge-advanced challenge-link-settings"><div class="challenge-link-heading"><strong>Где учитывать выполнение?</strong><small>Необязательно</small></div><label for="challenge-link">Режим учёта</label><select id="challenge-link"><option value="">Отдельный учёт — только в челлендже</option>'+habitOptions+'</select><p class="subtle" id="challenge-link-help">'+(ch?.linkedHabitId?'Отметки из челленджа и привычки «'+esc(linkedHabitAtOpen?.name||"выбранной привычки")+'» общие. Расписание берётся из привычки.':'Челлендж хранит свои отметки, календарь и расписание. Привычки остаются независимыми.')+'</p></div>'+
  '<p class="form-error" id="challenge-editor-error" role="alert" hidden></p><button class="primary challenge-editor-save" id="challenge-editor-save">'+(ch?"Сохранить изменения":"Создать челлендж")+'</button><button class="secondary" data-challenge-editor-close>Отмена</button>';
@@ -813,6 +833,7 @@ function openChallengeEditor(id,seed={}){
   const label=el.querySelector("#challenge-preview-frequency"),selectedHabit=link.value?habitProfile(link.value):null;
   const previewSchedule=selectedHabit?habitScheduleForDate(selectedHabit,el.querySelector("#challenge-start").value):normaliseSchedule({type:type.value,weekdays:Array.from(el.querySelectorAll("[data-challenge-weekday]:checked")).map(input=>Number(input.value)),timesPerWeek:Number(el.querySelector("#challenge-times")?.value||3)});
   if(label)label.textContent=habitScheduleText(previewSchedule);
+  syncChallengeWeeklyPeriods(el);
  };
  const syncPreview=()=>{
   const name=el.querySelector("#challenge-name").value.trim(),description=el.querySelector("#challenge-description").value.trim(),icon=iconInput.value||"🎯",color=colorInput.value;
@@ -852,6 +873,7 @@ function openChallengeEditor(id,seed={}){
  });
  ["#challenge-name","#challenge-description","#challenge-duration"].forEach(selector=>el.querySelector(selector).addEventListener("input",syncPreview));
  el.querySelector("#challenge-start").addEventListener("change",()=>{syncSchedule();syncPreview()});
+ durationInput.addEventListener("input",()=>syncChallengeWeeklyPeriods(el));
  el.querySelectorAll("[data-challenge-weekday]").forEach(input=>input.addEventListener("change",syncSchedule));
  el.querySelector("#challenge-times")?.addEventListener("input",syncSchedule);
  el.querySelector("[data-challenge-editor-close]").onclick=()=>el.remove();
@@ -878,6 +900,16 @@ function openChallengeEditor(id,seed={}){
    if(scheduleType==="weekly"&&(!Number.isInteger(times)||times<1||times>7)){error.textContent="Укажи цель от 1 до 7 раз в неделю.";error.hidden=false;return}
    nextSchedule=normaliseSchedule({type:scheduleType,weekdays:days,timesPerWeek:times});
   }
+  const weeklyTargets=ch?normaliseWeeklyTargets(ch.weeklyTargets):{};
+  const scheduleChangedForTargets=!!ch&&JSON.stringify(scheduleForEntity(ch,today()))!==JSON.stringify(nextSchedule),futureTargetWeek=shift(weekStart(today()),7);
+  if(nextSchedule.type==="weekly"){
+   const periods=buildWeeklyPeriods(startDate,durationDays,nextSchedule.timesPerWeek,weeklyTargets);
+   const selectedPartial=new Map([...el.querySelectorAll("[data-weekly-target]")].map(input=>[input.dataset.weeklyTarget,Number(input.value)]));
+   for(const period of periods){
+    if(!Object.prototype.hasOwnProperty.call(weeklyTargets,period.weekStart)||scheduleChangedForTargets&&period.weekStart>=futureTargetWeek)weeklyTargets[period.weekStart]=period.target;
+    if(period.partial&&selectedPartial.has(period.weekStart)&&(period.weekStart>=futureTargetWeek||!Object.prototype.hasOwnProperty.call(ch?.weeklyTargets||{},period.weekStart)))weeklyTargets[period.weekStart]=Math.min(nextSchedule.timesPerWeek,Math.max(0,selectedPartial.get(period.weekStart)));
+   }
+  }
   const timestamp=new Date().toISOString(),icon=iconInput.value.trim()||"🎯",description=el.querySelector("#challenge-description").value.trim(),color=colorInput.value;
   const snapshot=JSON.parse(JSON.stringify(db.challenges||[])),habitEntriesSnapshot=JSON.parse(JSON.stringify(db.habitEntries||{})),dayChecksSnapshot=Object.fromEntries(Object.entries(db.days||{}).map(([date,day])=>[date,day?.habitChecks?JSON.parse(JSON.stringify(day.habitChecks)):null]));
   if(ch){
@@ -893,11 +925,12 @@ function openChallengeEditor(id,seed={}){
      }
     }
     // Move the challenge's own timeline first, without mutating either habit journal.
-    const shifted=shiftChallengeTimelineData({
-     oldStart,newStart:startDate,oldEnd,records,pausePeriods:current.pausePeriods||[],
+    const shifted={
+     records,
+     pausePeriods:current.pausePeriods||[],
      scheduleHistory:normaliseScheduleHistory(current.scheduleHistory,oldStart,current.schedule),
-     completedAt:current.completedAt,habitEntries:{},habitId:null
-    });
+     completedAt:current.completedAt
+    };
     if(linkedHabitId){
      const conflicts=[];
      for(const [date,entry] of Object.entries(shifted.records)){
@@ -937,14 +970,14 @@ function openChallengeEditor(id,seed={}){
      current.records=records;
     }
     current.linkedHabitId=linkedHabitId;
-    if(startChanged){try{moveChallengeTimeline(current,startDate)}catch(moveError){db.challenges=snapshot;db.habitEntries=habitEntriesSnapshot;for(const [date,checks] of Object.entries(dayChecksSnapshot)){const day=db.days?.[date];if(!day)continue;if(checks===null)delete day.habitChecks;else day.habitChecks=checks}error.textContent=moveError.message||"Не удалось перенести отметки. Изменения не сохранены.";error.hidden=false;return}}
+    if(startChanged){current.startDate=startDate;}
    }
    let history=normaliseScheduleHistory(current.scheduleHistory,current.startDate,current.schedule);
    if(scheduleChanged)history=updateScheduleHistory({...current,startDate},nextSchedule,nextScheduleEffectiveDate(oldSchedule,nextSchedule));
-   Object.assign(current,{name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:history,linkedHabitId,updatedAt:timestamp});
+   Object.assign(current,{name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:history,weeklyTargets,linkedHabitId,updatedAt:timestamp});
    if(current.status==="scheduled"&&current.startDate<=today())current.status="active";
   }else{
-   const next={id:crypto.randomUUID(),name,title:name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:[{fromDate:startDate,schedule:nextSchedule}],linkedHabitId,status:startDate>today()?"scheduled":"active",records:{},pausePeriods:[],createdAt:timestamp,updatedAt:timestamp,archivedAt:null};
+   const next={id:crypto.randomUUID(),name,title:name,icon,description,color,startDate,durationDays,schedule:nextSchedule,scheduleHistory:[{fromDate:startDate,schedule:nextSchedule}],linkedHabitId,status:startDate>today()?"scheduled":"active",records:{},weeklyTargets,pausePeriods:[],createdAt:timestamp,updatedAt:timestamp,archivedAt:null};
    db.challenges.push(next);selectedChallengeId=next.id;
   }
   saveButton.disabled=true;saveButton.textContent="Сохранение…";
