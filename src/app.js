@@ -759,7 +759,7 @@ function moveChallengeOrder(challengeId,direction){
 }
 function bindChallengeSorting(){
  const list=app.querySelector("#challenge-active-list");if(!list)return;
- let timer=null,dragged=null,startY=0,pointerId=null;
+ let timer=null,dragged=null,startY=0,pointerId=null,startOrder=[];
  const clearTimer=()=>{if(timer!==null){clearTimeout(timer);timer=null}};
  list.addEventListener("pointerdown",event=>{
   const card=event.target.closest("[data-challenge-sort-card]");
@@ -767,6 +767,7 @@ function bindChallengeSorting(){
   startY=event.clientY;pointerId=event.pointerId;clearTimer();
   timer=setTimeout(()=>{
    dragged=card;dragged.classList.add("is-dragging");
+   startOrder=[...list.querySelectorAll("[data-challenge-sort-card]")].map(item=>item.dataset.challengeSortCard);
    try{dragged.setPointerCapture(pointerId)}catch{}
   },430);
  });
@@ -780,17 +781,19 @@ function bindChallengeSorting(){
  const finish=async()=>{
   clearTimer();
   if(!dragged)return;
-  const card=dragged;dragged=null;card.classList.remove("is-dragging");card.dataset.justDragged="1";
-  setTimeout(()=>{delete card.dataset.justDragged},700);
-  const order=[...list.querySelectorAll("[data-challenge-sort-card]")].map(item=>item.dataset.challengeSortCard),previous=db.challenges.map(ch=>({id:ch.id,sortOrder:ch.sortOrder}));
+  const card=dragged,order=[...list.querySelectorAll("[data-challenge-sort-card]")].map(item=>item.dataset.challengeSortCard);
+  dragged=null;card.classList.remove("is-dragging");
+  const changed=order.join("|")!==startOrder.join("|");startOrder=[];
+  if(!changed)return;
+  card.dataset.justDragged="1";setTimeout(()=>{delete card.dataset.justDragged},700);
+  const previous=db.challenges.map(ch=>({id:ch.id,sortOrder:ch.sortOrder}));
   order.forEach((id,index)=>{const ch=db.challenges.find(item=>item.id===id);if(ch)ch.sortOrder=index});
   try{await save(true);renderChallenge()}
   catch(error){previous.forEach(item=>{const ch=db.challenges.find(entry=>entry.id===item.id);if(ch)ch.sortOrder=item.sortOrder});console.error(error);alert("Не удалось сохранить порядок. Прежний порядок восстановлен.");renderChallenge()}
  };
  list.addEventListener("pointerup",()=>{void finish()});
- list.addEventListener("pointercancel",()=>{if(dragged)renderChallenge();clearTimer();dragged=null});
+ list.addEventListener("pointercancel",()=>{clearTimer();dragged=null;startOrder=[];renderChallenge()});
 }
-
 function renderChallenge(){
  ensureChallengeList();
  const active=db.challenges.filter(ch=>!["archived","completed"].includes(ch.status)&&!challengeIsExpired(ch)).sort((a,b)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0));
