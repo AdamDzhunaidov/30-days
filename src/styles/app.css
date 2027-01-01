@@ -933,6 +933,12 @@ body.metric-drag-active{overscroll-behavior:none;touch-action:none}
 .challenge-quick-copy strong{overflow-wrap:anywhere;font-size:13px}
 .challenge-quick-copy small{color:var(--muted);font-size:10px}
 
+/* Android scrolling reliability: allow native vertical page gestures everywhere except explicit drag handles. */
+html,body,#app,.shell{touch-action:pan-y}
+.top,.top *, .task,.habit,.section-head,.date-tools,.date-open,.brand,.cal-cell,.template-task,.template-head,.collapsible>summary{touch-action:pan-y}
+.task.is-dragging,.template-section.is-dragging,.template-task.is-dragging{touch-action:none}
+.metrics-items .metric-drag-handle,.drag-handle{touch-action:none}
+
 /* v0.51 — cross-browser touch drag: scrolling stays native, drag starts only on its handle */
 .metrics-items>.metric-layout{touch-action:pan-y}
 .metrics-items .metric-drag-handle{
