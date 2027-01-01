@@ -119,7 +119,7 @@ test("challenge quick actions use the same persistent entry path as the habit li
   assert.ok(app.includes("function challengeCanQuickMark("));
   assert.ok(app.includes("function dailyChallengeActionsMarkup("));
   assert.ok(app.includes("function bindChallengeQuickActions("));
-  assert.ok(app.includes("const current=getChallengeEntry(ch,date),next=current.status===selectedStatus?"));
+  assert.ok(app.includes("current=getChallengeEntry(ch,date),next=current.status===selectedStatus?"));
   assert.ok(app.includes('current.status===selectedStatus?"pending":selectedStatus'));
   assert.ok(app.includes("data-challenge-status="));
   assert.ok(app.includes("{value:\"done\",icon:\"✓\",label:\"Выполнено\"}"));
