@@ -221,4 +221,9 @@ test("mobile asset versions and service worker shell cache are advanced together
   assert.ok(sw.includes("./src/styles/app.css?v=61"));
   assert.ok(sw.includes("./src/day-close.mjs"));
   assert.ok(sw.includes("./assets/wallpapers/mountain-lake.webp"));
+  assert.ok(sw.includes('url.hostname==="images.unsplash.com"'));
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes('min="0" max="85"'));
+  assert.ok(app.includes('"mountain-lake"'));
+  assert.ok(app.includes('"sunset-lake"'));
 });
