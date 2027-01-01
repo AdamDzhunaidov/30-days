@@ -198,6 +198,6 @@ test("mobile asset versions and service worker shell cache are advanced together
   assert.ok(html.includes("./src/app.js?v=71"));
   assert.ok(html.includes("./src/styles/app.css?v=58"));
   assert.ok(sw.includes("30-days-shell-v77"));
-  assert.ok(sw.includes("./src/app.js?v=70"));
-  assert.ok(sw.includes("./src/styles/app.css?v=57"));
+  assert.ok(sw.includes("./src/app.js?v=71"));
+  assert.ok(sw.includes("./src/styles/app.css?v=58"));
 });
