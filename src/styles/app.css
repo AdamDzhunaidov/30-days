@@ -1287,3 +1287,12 @@ html.has-wallpaper :is(.field input,.field textarea,.field select,.time-picker-t
 .day-report-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.day-report-choice{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);color:var(--text)}
 .day-report-choice span{font-size:15px;font-weight:900}.day-report-choice small{font-size:10px}.day-report-choice.is-selected{border-color:var(--accent);background:var(--accent-glow);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 15%,transparent)}.day-report-choice.is-done{color:var(--success-text)}.day-report-choice.is-missed{color:var(--danger-text)}.day-report-choice.is-na{color:var(--muted)}
 @media(max-width:390px){.modal.day-report-modal{padding-left:12px;padding-right:12px}.day-report-overview{grid-template-columns:minmax(105px,.8fr) minmax(0,1.2fr);gap:10px;padding:13px 10px}.day-report-ring{width:118px}.day-report-actions{gap:5px}.day-report-action{min-height:88px;padding:10px 3px}.day-report-action strong{font-size:9px}.day-report-status-row{font-size:11px;gap:6px}.day-report-status-row strong{font-size:14px}.day-report-section{padding:0 9px}.day-report-metric-grid{gap:6px}}
+
+/* Refine translucency on the saved report and confirmation surfaces */
+.modal-back.day-report-back{background:rgba(5,12,22,.24);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.modal.day-report-modal{background:linear-gradient(155deg,rgba(28,48,68,.62),rgba(18,34,52,.72))}
+.modal.day-finish-modal{background:linear-gradient(155deg,rgba(49,70,91,.86),rgba(22,40,59,.90))}
+.day-report-ring::before{background:rgba(27,48,67,.82);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.day-report-overview{background:rgba(214,232,245,.095)}
+.day-report-saved,.day-report-section,.day-report-metric-grid>div,.day-report-extra{background:rgba(220,237,248,.09)}
+.day-report-action{background:rgba(220,237,248,.105)}
