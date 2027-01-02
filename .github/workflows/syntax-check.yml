@@ -21,5 +21,6 @@ jobs:
           node --check src/challenge-weekly-targets.mjs
           node --check src/challenge-stats.mjs
           node --check src/day-close.mjs
+          node --check src/day-report.mjs
       - name: Run regression tests
         run: node --test tests/*.test.mjs
