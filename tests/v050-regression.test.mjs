@@ -214,16 +214,32 @@ test("metric drag is started only from an explicit handle and preserves native p
 test("mobile asset versions and service worker shell cache are advanced together", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-  assert.ok(html.includes("./src/app.js?v=75"));
-  assert.ok(html.includes("./src/styles/app.css?v=61"));
-  assert.ok(sw.includes("30-days-shell-v81"));
+  assert.ok(html.includes("./src/app.js?v=76"));
+  assert.ok(html.includes("./src/styles/app.css?v=62"));
+  assert.ok(sw.includes("30-days-shell-v82"));
   assert.ok(sw.includes("./src/app.js?v=75"));
   assert.ok(sw.includes("./src/styles/app.css?v=61"));
   assert.ok(sw.includes("./src/day-close.mjs"));
+  assert.ok(sw.includes("./src/day-report.mjs"));
   assert.ok(sw.includes("./assets/wallpapers/mountain-lake.webp"));
   assert.ok(sw.includes('url.hostname==="images.unsplash.com"'));
   const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
   assert.ok(app.includes('min="0" max="85"'));
   assert.ok(app.includes('"mountain-lake"'));
   assert.ok(app.includes('"sunset-lake"'));
+});
+
+
+test("v0.62 uses a full-screen saved report, functional report actions and glass completion sheet",()=>{
+ const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
+ const css=readFileSync(new URL("../src/styles/app.css",import.meta.url),"utf8");
+ assert.ok(app.includes("data-report-action=\"edit\""));
+ assert.ok(app.includes("data-report-action=\"marks\""));
+ assert.ok(app.includes("data-report-action=\"history\""));
+ assert.ok(app.includes("data-report-action=\"analytics\""));
+ assert.ok(app.includes("choice(\"done\""));
+ assert.ok(app.includes("day-report-ring"));
+ assert.ok(css.includes(".modal.day-report-modal"));
+ assert.ok(css.includes(".modal.day-finish-modal"));
+ assert.ok(css.includes("rgba(218,236,248,.43)"));
 });

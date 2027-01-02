@@ -3,6 +3,7 @@ import { shiftChallengeTimelineData } from "./challenge-timeline.mjs";
 import { buildWeeklyPeriods, normaliseWeeklyTargets, weekStart, weeklyTargetForWeek } from "./challenge-weekly-targets.mjs";
 import { calculateChallengeStats } from "./challenge-stats.mjs";
 import { closeDayTasks, setTaskRelevance } from "./day-close.mjs";
+import { calculateDayReportStats } from "./day-report.mjs";
 const SECTION_SEED=[{id:"morning",name:"Утро",icon:"🌅",tasks:[]},{id:"work",name:"Работа",icon:"💼",tasks:[]},{id:"personal",name:"Личное",icon:"👤",tasks:[]},{id:"activity",name:"Активность",icon:"💪",tasks:[]},{id:"growth",name:"Саморазвитие",icon:"📚",tasks:[]},{id:"evening",name:"Вечер",icon:"🌆",tasks:[]}];
 const TASK_RECOMMENDATIONS={morning:[{name:"Проснуться и встать",icon:"🌅"},{name:"Утренняя молитва или тихое время",icon:"🤲"},{name:"Заправить кровать",icon:"🛏️"},{name:"Умыться",icon:"💧"},{name:"Почистить зубы",icon:"🪥"},{name:"Принять душ",icon:"🚿"},{name:"Уход за собой",icon:"🧴"},{name:"Завтрак",icon:"🍳"},{name:"Прочитать несколько страниц",icon:"📖"},{name:"Составить план на день",icon:"📝"}],evening:[{name:"Прогулка после ужина",icon:"🚶"},{name:"Вечерний уход",icon:"🧴"},{name:"Подвести итоги дня",icon:"📓"},{name:"Подготовить вещи на завтра",icon:"🎒"},{name:"Подготовиться ко сну",icon:"🌙"}]};
 const HABIT_RECOMMENDATIONS=[{name:"Питание",icon:"🥗"},{name:"Режим сна",icon:"🌙"},{name:"Физическая активность",icon:"💪"},{name:"Контроль контента",icon:"📵"},{name:"Без вредных привычек",icon:"🌱"}];
@@ -571,7 +572,7 @@ function taskStats(tasks){
 function progress(d){if(!d)return null;return taskStats((d.sections||[]).flatMap(section=>section.tasks||[])).percentage}
 function fmt(k,opts={weekday:"long",day:"numeric",month:"long",year:"numeric"}){return new Intl.DateTimeFormat("ru-RU",opts).format(fromKey(k))}
 function nav(){return '<nav class="nav" aria-label="Основная навигация"><button class="'+(screen==="day"?"active":"")+'" data-screen="day"><span>☷</span>День</button><button class="'+(screen==="challenge"?"active":"")+'" data-screen="challenge"><span>◷</span>Челленджи</button><button class="'+(screen==="analytics"?"active":"")+'" data-screen="analytics"><span>▥</span>Аналитика</button><button class="'+(screen==="settings"?"active":"")+'" data-screen="settings"><span>⚙</span>Настройки</button></nav>'}
-function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.61</small></div></header>'}
+function header(title,sub=""){return '<header class="top"><div>'+(sub?'<div class="eyebrow">'+esc(sub)+'</div>':"")+'<h1>'+esc(title)+'</h1></div><div class="brand">30<br>DAYS<small class="build-tag">v0.62</small></div></header>'}
 function render(){if(screen==="calendar")return renderCalendar();if(screen==="habit")return renderHabitDetail();if(screen==="settings")return renderSettings();if(screen==="plannerSettings")return renderPlannerSettings();if(screen==="analytics")return renderAnalytics();if(screen==="challenge"){if(selectedChallengeId){const challenge=db.challenges?.find(item=>item.id===selectedChallengeId);if(challenge)return renderChallengeDetail(challenge);selectedChallengeId=null}return renderChallenge()}renderDay()}
 function ensureChallengeList(){if(!Array.isArray(db.challenges))db.challenges=[];db.challenges=db.challenges.map((challenge,index)=>normaliseChallenge(challenge,index));if(!isRecord(db.challengeSettings))db.challengeSettings={showInPlanner:true};if(typeof db.challengeSettings.showInPlanner!=="boolean")db.challengeSettings.showInPlanner=true;return db.challenges}
 function challengeRecords(ch){if(!isRecord(ch.records))ch.records=isRecord(ch.days)?ch.days:{};return ch.records}
@@ -1989,28 +1990,37 @@ function renderSettings(){
 function finishDay(day){
  if(!day)return;
  if(day.completedAt){showDayReport(day);return}
- const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.length-done.length,notRelevant=tasks.length-eligible.length,pct=progress(day);
- const el=modal('<div class="day-finish-kicker">30 DAYS · ИТОГ ДНЯ</div><h2>Завершить день?</h2><p class="subtle">Проверь результат. Незакрытые задачи будут отмечены как невыполненные. Неактуальные останутся вне оценки.</p><div class="day-finish-score"><strong>'+(pct===null?"—":pct+"%")+'</strong><small>выполнение плана</small></div><div class="day-finish-stats"><div><strong>'+done.length+'</strong><small>выполнено</small></div><div><strong>'+missed+'</strong><small>не выполнено</small></div><div><strong>'+notRelevant+'</strong><small>неактуально</small></div></div><p class="day-finish-note">Показатели, сон и личные итоги не будут автоматически помечены как невыполненные. После завершения отметки можно исправить.</p><p class="form-error" id="day-finish-error" role="alert" hidden></p><div class="task-studio-actions"><button type="button" class="primary" id="day-finish-confirm">Завершить день</button><button type="button" class="secondary" id="day-finish-cancel">Вернуться к плану</button></div>');
- const confirmButton=el.querySelector("#day-finish-confirm"),cancelButton=el.querySelector("#day-finish-cancel"),error=el.querySelector("#day-finish-error"),snapshot=JSON.parse(JSON.stringify(day));
+ const stats=calculateDayReportStats(day),pct=stats.percentage;
+ const el=modal('<div class="day-finish-kicker">30 DAYS <span>·</span> ИТОГ ДНЯ</div><h2>Завершить день?</h2><div class="day-finish-subtitle">Сегодняшний результат</div><div class="day-finish-score-wrap"><div class="day-finish-score-pill">'+(pct===null?"—":pct+"%")+'</div><small>Выполнение плана</small></div><div class="day-finish-stats"><div class="day-finish-stat is-done"><span class="day-finish-stat-icon" aria-hidden="true">✓</span><span class="day-finish-stat-copy"><strong>'+stats.doneCount+'</strong><small>Выполнено</small></span></div><div class="day-finish-stat is-missed"><span class="day-finish-stat-icon" aria-hidden="true">×</span><span class="day-finish-stat-copy"><strong>'+stats.missedCount+'</strong><small>Не выполнено</small></span></div></div>'+(stats.notRelevantCount?'<div class="day-finish-excluded"><span>−</span><strong>'+stats.notRelevantCount+'</strong> неактуально · не входит в расчёт</div>':'')+'<div class="day-finish-info"><span class="day-finish-info-icon" aria-hidden="true">i</span><p>После завершения незавершённые задачи будут отмечены как невыполненные. Ты сможешь в любое время изменить отметки и комментарии.</p></div><p class="form-error" id="day-finish-error" role="alert" hidden></p><div class="day-finish-actions"><button type="button" class="primary full" id="day-finish-confirm">Завершить день</button><button type="button" class="secondary full" id="day-finish-cancel">Вернуться к плану</button></div>');
+ el.classList.add("day-finish-back");
+ const panel=el.querySelector(".modal");panel?.classList.add("day-finish-modal");
+ const confirmButton=el.querySelector("#day-finish-confirm"),cancelButton=el.querySelector("#day-finish-cancel"),error=el.querySelector("#day-finish-error");
+ const snapshot=JSON.parse(JSON.stringify(day));
  cancelButton.onclick=()=>el.remove();
  confirmButton.onclick=async()=>{
   confirmButton.disabled=true;cancelButton.disabled=true;confirmButton.textContent="Сохраняем…";
   for(const section of day.sections||[])section.tasks=closeDayTasks(section.tasks);
   day.completedAt=new Date().toISOString();
   try{await save(true);el.remove();render();showDayReport(day)}
-  catch(saveError){Object.assign(day,snapshot);error.textContent="Не удалось сохранить завершение дня. Все отметки восстановлены.";error.hidden=false;confirmButton.disabled=false;cancelButton.disabled=false;confirmButton.textContent="Завершить день";console.error(saveError)}
+  catch(saveError){
+   Object.keys(day).forEach(key=>delete day[key]);Object.assign(day,snapshot);
+   error.textContent="Не удалось сохранить завершение дня. Все отметки восстановлены.";error.hidden=false;
+   confirmButton.disabled=false;cancelButton.disabled=false;confirmButton.textContent="Завершить день";
+   console.error(saveError);
+  }
  };
 }
 function showDayReport(day){
- const tasks=(day.sections||[]).flatMap(section=>section.tasks||[]),eligible=tasks.filter(task=>task.status!=="na"),done=eligible.filter(task=>task.done||task.status==="done"),missed=eligible.filter(task=>task.status==="missed"||(!task.done&&task.status!=="done"&&day.completedAt)),notRelevant=tasks.length-eligible.length,pct=progress(day),habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length,visibleMetrics=(db.metricDefinitions||[]).filter(def=>def.visible!==false),metricsFilled=metricFilledCount(day),sleep=parseSleepMetric(day.metrics?.sleep),sleepText=sleep.start&&sleep.end?sleepDurationText(sleep.start,sleep.end).replace(" сна",""):"—";
+ const stats=calculateDayReportStats(day),pct=stats.percentage,scoreText=pct===null?"—":pct+"%",dateLabel=fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+ const habits=db.habitsEnabled?(day.habitDefinitions||[]).filter(habit=>habit.active!==false):[],checked=habits.filter(habit=>day.habitChecks?.[habit.id]).length;
+ const visibleMetrics=(db.metricDefinitions||[]).filter(def=>def.visible!==false),metricsFilled=metricFilledCount(day),sleep=parseSleepMetric(day.metrics?.sleep),sleepText=sleep.start&&sleep.end?sleepDurationText(sleep.start,sleep.end).replace(" сна",""):"—";
  const readingDef=[...(db.metricDefinitions||[]),...(db.metricDefinitionArchive||[])].find(def=>def.id==="quran"),readingMode=readingDef?.mode||"pages",readingParts=[];
  if(readingMode==="pages"||readingMode==="both"){const pages=String(day.metrics?.quran??"").trim();if(pages)readingParts.push(pages+" стр.")}
  if(readingMode==="time"||readingMode==="both"){const minutes=parseDurationMinutes(day.metrics?.quranMinutes);if(minutes!=="")readingParts.push(minutes+" мин")}
  const readingSummary=readingParts.join(" · ")||"—";
- const scoreText=pct===null?"Без оценки":pct+"%",assessment=pct===null?"День закрыт без задач для оценки":pct>=(Number(db.threshold)||70)?"Ты достиг установленного порога":"Результат сохранён — отметки можно исправить позже";
  const activeItems=Array.isArray(db.reflectionItems)?db.reflectionItems:[],archivedItems=Array.isArray(db.reflectionItemArchive)?db.reflectionItemArchive:[],itemMap=new Map([...archivedItems,...activeItems].map(item=>[item.id,item]));
  const reflectionAnswers=Object.entries(day.reflection||{}).map(([id,value])=>({title:itemMap.get(id)?.title||"Удалённый пункт",value:String(value??"").trim()})).filter(item=>item.value),reflectionFilled=reflectionAnswers.length;
- const reflectionMarkup=reflectionAnswers.length?'<section class="day-report-reflections"><h3>Личные итоги</h3>'+reflectionAnswers.map(item=>'<div class="day-report-answer"><strong>'+esc(item.title)+'</strong><p>'+esc(item.value)+'</p></div>').join("")+'</section>':'';
+ const reflectionMarkup=reflectionAnswers.length?'<section class="day-report-extra"><h2>Личные итоги</h2>'+reflectionAnswers.map(item=>'<div class="day-report-answer"><strong>'+esc(item.title)+'</strong><p>'+esc(item.value)+'</p></div>').join("")+'</section>':'';
  const customMetricRows=visibleMetrics.filter(def=>!["sleep","calories","protein","steps","workout","screenTime","scrolling","prayers","quran","energy"].includes(def.id)).map(def=>{
   let value=String(day.metrics?.[def.id]??"").trim();
   if(def.type==="duration"&&value){const minutes=parseDurationMinutes(value);value=minutes!==""?minutes+" мин":value}
@@ -2018,12 +2028,46 @@ function showDayReport(day){
   if(def.type==="interval"&&value){const interval=parseSleepMetric(value);value=interval.start&&interval.end?interval.start+" — "+interval.end:value}
   if(def.type==="checkbox")value=value==="1"?"Да":value?"Нет":"";
   const unit=def.type==="number"||def.type==="scale"?def.unit:"";
-  if(value)return '<div class="day-report-answer"><strong>'+esc(def.title)+'</strong><p>'+esc(value+(unit?" "+unit:""))+'</p></div>';
-  return "";
+  return value?'<div class="day-report-answer"><strong>'+esc(def.title)+'</strong><p>'+esc(value+(unit?" "+unit:""))+'</p></div>':"";
  }).join("");
- const customMetricsMarkup=customMetricRows?'<section class="day-report-reflections"><h3>Другие показатели</h3>'+customMetricRows+'</section>':'';
- const el=modal('<div class="day-report-kicker">30 DAYS · ИТОГИ ДНЯ</div><div class="day-report-hero"><span class="day-report-symbol">✦</span><strong>'+scoreText+'</strong><small>'+assessment+'</small></div><h2>'+fmt(day.date,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h2><div class="day-report-grid"><div><strong>'+done.length+'/'+eligible.length+'</strong><small>задач выполнено</small></div><div><strong>'+missed.length+'</strong><small>не выполнено</small></div><div><strong>'+checked+'/'+habits.length+'</strong><small>привычек отмечено</small></div><div><strong>'+readingSummary+'</strong><small>чтение</small></div><div><strong>'+sleepText+'</strong><small>сон</small></div><div><strong>'+metricsFilled+'/'+visibleMetrics.length+'</strong><small>показателей заполнено</small></div><div><strong>'+reflectionFilled+'/'+activeItems.length+'</strong><small>личных итогов заполнено</small></div><div><strong>'+notRelevant+'</strong><small>неактуальных задач</small></div></div>'+customMetricsMarkup+reflectionMarkup+'<p class="day-report-note">Результат рассчитан по важности задач. Это оценка выполнения плана, а не оценка тебя. Отметки, показатели и личные итоги можно изменить в ежедневнике.</p><button class="primary" id="close-report">Вернуться к дню</button>');
- el.querySelector("#close-report").onclick=()=>el.remove();
+ const customMetricsMarkup=customMetricRows?'<section class="day-report-extra"><h2>Другие показатели</h2>'+customMetricRows+'</section>':'';
+ const taskSections=(day.sections||[]).map((section,index)=>{
+  const sectionStats=calculateDayReportStats({sections:[section]});
+  const rows=(section.tasks||[]).map(task=>{
+   const state=task.status==="na"?"na":(task.done||task.status==="done")?"done":"missed",mark=state==="done"?"✓":state==="missed"?"×":"−",time=task.time?'<small>'+esc(task.time)+'</small>':"";
+   return '<div class="day-report-task"><span class="day-report-task-mark is-'+state+'">'+mark+'</span><span class="day-report-task-copy"><strong>'+esc(task.name)+'</strong>'+time+'</span><span class="day-report-task-weight">'+(Number(task.weight)||1)+' б.</span></div>';
+  }).join("");
+  return '<details class="day-report-section" '+(index===0?"open":"")+'><summary><span class="day-report-section-icon">'+esc(section.icon||"•")+'</span><span class="day-report-section-copy"><strong>'+esc(section.name)+'</strong><small>'+sectionStats.doneCount+'/'+sectionStats.eligibleCount+' выполнено</small></span><b>'+sectionStats.doneCount+'/'+sectionStats.eligibleCount+'</b><i aria-hidden="true">⌄</i></summary><div class="day-report-task-list">'+(rows||'<p class="day-report-empty">В этом разделе нет задач</p>')+'</div></details>';
+ }).join("");
+ const el=modal('<div class="day-report-topbar"><div class="day-report-heading"><span class="day-report-success-mark" aria-hidden="true">✓</span><div><h1>Итог дня</h1><p>День завершён · '+esc(dateLabel)+'</p></div></div><button type="button" class="day-report-close" id="close-report" aria-label="Закрыть итог">×</button></div><section class="day-report-overview"><div class="day-report-ring-wrap"><div class="day-report-ring" role="img" aria-label="'+scoreText+' выполнено" style="--day-report-progress:'+(pct===null?0:pct)+'%"><div><strong>'+scoreText+'</strong><small>Выполнено</small></div></div></div><div class="day-report-breakdown"><div class="day-report-status-row is-done"><span class="day-report-status-icon">✓</span><span>Выполнено</span><strong>'+stats.doneCount+'</strong></div><div class="day-report-status-row is-missed"><span class="day-report-status-icon">×</span><span>Не выполнено</span><strong>'+stats.missedCount+'</strong></div><div class="day-report-status-row is-na"><span class="day-report-status-icon">−</span><span>Неактуально</span><strong>'+stats.notRelevantCount+'</strong></div><div class="day-report-total"><span>Всего задач</span><strong>'+stats.totalCount+'</strong></div></div></section><div class="day-report-saved"><span aria-hidden="true">ⓘ</span><p>Результат дня сохранён. Ты можешь в любое время изменить отметки и комментарии.</p></div><div class="day-report-actions"><button type="button" class="day-report-action" data-report-action="edit"><span>✎</span><strong>Редактировать день</strong></button><button type="button" class="day-report-action" data-report-action="marks"><span>↻</span><strong>Изменить отметки</strong></button><button type="button" class="day-report-action" data-report-action="history"><span>▦</span><strong>Открыть историю</strong></button><button type="button" class="day-report-action" data-report-action="analytics"><span>▥</span><strong>Аналитика</strong></button></div><section class="day-report-tasks"><div class="day-report-section-title"><div><span>ПЛАН ДНЯ</span><h2>Задачи дня</h2></div><strong>'+stats.totalCount+' задач</strong></div>'+taskSections+'</section><section class="day-report-metrics"><div class="day-report-section-title"><div><span>ПОКАЗАТЕЛИ</span><h2>Итоги дня</h2></div><strong>'+metricsFilled+'/'+visibleMetrics.length+'</strong></div><div class="day-report-metric-grid"><div><strong>'+checked+'/'+habits.length+'</strong><small>Привычки отмечены</small></div><div><strong>'+readingSummary+'</strong><small>Чтение</small></div><div><strong>'+sleepText+'</strong><small>Сон</small></div><div><strong>'+metricsFilled+'/'+visibleMetrics.length+'</strong><small>Показатели заполнены</small></div><div><strong>'+reflectionFilled+'/'+activeItems.length+'</strong><small>Личные итоги</small></div></div></section>'+customMetricsMarkup+reflectionMarkup+'<p class="day-report-note">Результат рассчитан по важности задач. Это оценка выполнения плана, а не оценка тебя. Все отметки, показатели и личные итоги можно изменить.</p>');
+ el.classList.add("day-report-back");el.querySelector(".modal")?.classList.add("day-report-modal");
+ const close=()=>el.remove();el.querySelector("#close-report").onclick=close;
+ el.querySelector('[data-report-action="edit"]').onclick=()=>{close();selectedDate=day.date;screen="day";render()};
+ el.querySelector('[data-report-action="marks"]').onclick=()=>{close();showDayReportTaskEditor(day)};
+ el.querySelector('[data-report-action="history"]').onclick=()=>{close();selectedDate=day.date;calendarMonth=monthKey(day.date);screen="calendar";render()};
+ el.querySelector('[data-report-action="analytics"]').onclick=()=>{close();selectedDate=day.date;screen="analytics";render()};
+}
+function showDayReportTaskEditor(day){
+ const sections=(day.sections||[]).map(section=>{
+  const rows=(section.tasks||[]).map(task=>{
+   const state=task.status==="na"?"na":(task.done||task.status==="done")?"done":"missed";
+   const choice=(value,label,mark)=>'<button type="button" class="day-report-choice is-'+value+' '+(state===value?"is-selected":"")+'" data-report-status="'+value+'" data-report-section="'+esc(section.id)+'" data-report-task="'+esc(task.id)+'" aria-pressed="'+(state===value)+'"><span>'+mark+'</span><small>'+label+'</small></button>';
+   return '<div class="day-report-edit-task"><div><strong>'+esc(task.name)+'</strong>'+(task.time?'<small>'+esc(task.time)+'</small>':"")+'</div><div class="day-report-choices">'+choice("done","Выполнено","✓")+choice("missed","Не выполнено","×")+choice("na","Неактуально","−")+'</div></div>';
+  }).join("");
+  return '<section class="day-report-edit-section"><h3>'+esc(section.icon||"•")+' '+esc(section.name)+'</h3>'+(rows||'<p class="subtle">Нет задач</p>')+'</section>';
+ }).join("");
+ const el=modal('<div class="day-report-edit-kicker">ИЗМЕНЕНИЕ РЕЗУЛЬТАТА</div><h2>Изменить отметки</h2><p class="subtle">Выбери статус каждой задачи. Изменения сохраняются сразу, история дня остаётся на месте.</p>'+sections+'<button type="button" class="secondary full" id="report-editor-back">Вернуться к итогу дня</button>');
+ el.classList.add("day-report-edit-back");el.querySelector(".modal")?.classList.add("day-report-edit-modal");
+ el.querySelector("#report-editor-back").onclick=()=>{el.remove();showDayReport(day)};
+ el.querySelectorAll("[data-report-status]").forEach(button=>button.onclick=async()=>{
+  const section=day.sections?.find(item=>item.id===button.dataset.reportSection),task=section?.tasks?.find(item=>item.id===button.dataset.reportTask);if(!task)return;
+  const snapshot={...task},status=button.dataset.reportStatus;
+  if(status==="na"){Object.assign(task,setTaskRelevance(task,false))}
+  else{task.done=status==="done";task.status=status;delete task.statusBeforeNa}
+  button.disabled=true;
+  try{await save(true);el.remove();showDayReportTaskEditor(day)}
+  catch(error){Object.keys(task).forEach(key=>delete task[key]);Object.assign(task,snapshot);button.disabled=false;console.error(error);alert("Не удалось сохранить отметку. Предыдущее состояние восстановлено.")}
+ });
 }
 function saveDayAsTemplate(day){
  ensureTemplate();
