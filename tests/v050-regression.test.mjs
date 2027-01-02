@@ -217,8 +217,8 @@ test("mobile asset versions and service worker shell cache are advanced together
   assert.ok(html.includes("./src/app.js?v=76"));
   assert.ok(html.includes("./src/styles/app.css?v=62"));
   assert.ok(sw.includes("30-days-shell-v82"));
-  assert.ok(sw.includes("./src/app.js?v=75"));
-  assert.ok(sw.includes("./src/styles/app.css?v=61"));
+  assert.ok(sw.includes("./src/app.js?v=76"));
+  assert.ok(sw.includes("./src/styles/app.css?v=62"));
   assert.ok(sw.includes("./src/day-close.mjs"));
   assert.ok(sw.includes("./src/day-report.mjs"));
   assert.ok(sw.includes("./assets/wallpapers/mountain-lake.webp"));
